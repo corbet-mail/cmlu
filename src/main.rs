@@ -42,6 +42,14 @@ enum Cmd {
         /// Plan directory to write.
         #[arg(short, long)]
         out: PathBuf,
+        /// Also write the accounts that exist in `--server-plan` but are
+        /// neither declared nor left alone (name, domain, type; tab
+        /// separated) so that a human can destroy them. cmlu deletes nothing.
+        #[arg(long, requires = "server_plan")]
+        prune_list: Option<PathBuf>,
+        /// Server plan directory (cmlp normalized form) for `--prune-list`.
+        #[arg(long, requires = "prune_list")]
+        server_plan: Option<PathBuf>,
     },
     /// Validate the declaration without writing anything.
     /// Exit code 0 = valid, 1 = problems (one line each), 2 = error.
@@ -70,9 +78,6 @@ fn generate(i: &Input) -> Result<build::Output, String> {
     let people = decl::parse_users(&read(&i.users)?)?;
     let groups = decl::parse_groups(&read(&i.groups)?)?;
     let out = build::build(&people, &groups, &cfg);
-    for n in &out.notes {
-        eprintln!("note: {n}");
-    }
     Ok(out)
 }
 
@@ -80,6 +85,9 @@ fn run(cli: Cli) -> Result<u8, String> {
     match cli.cmd {
         Cmd::Check { input } => {
             let out = generate(&input)?;
+            for n in &out.notes {
+                println!("note: {n}");
+            }
             if out.problems.is_empty() {
                 println!(
                     "ok: {} user account(s), {} group account(s)",
@@ -92,15 +100,36 @@ fn run(cli: Cli) -> Result<u8, String> {
             }
             Ok(1)
         }
-        Cmd::Render { input, out: dir } => {
+        Cmd::Render {
+            input,
+            out: dir,
+            prune_list,
+            server_plan,
+        } => {
             let out = generate(&input)?;
+            for n in &out.notes {
+                eprintln!("note: {n}");
+            }
             if !out.problems.is_empty() {
                 for p in &out.problems {
                     eprintln!("{p}");
                 }
                 return Ok(1);
             }
+            let prune = match (&prune_list, &server_plan) {
+                (Some(f), Some(s)) => {
+                    let cfg = Config::load(&input.config)?;
+                    let server = plan::read_server_accounts(s)?;
+                    Some((f, plan::prune_list(&server, &out.items, &cfg.leave_alone)))
+                }
+                _ => None,
+            };
             plan::write_accounts(&dir, &out.items)?;
+            if let Some((f, text)) = prune {
+                std::fs::write(f, &text)
+                    .map_err(|e| format!("cannot write {}: {e}", f.display()))?;
+                println!("prune list: {} account(s)", text.lines().count());
+            }
             println!(
                 "rendered {} account(s): {} user, {} group",
                 out.items.len(),

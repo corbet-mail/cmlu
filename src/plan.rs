@@ -4,7 +4,7 @@
 //! The canonical plan file, byte-compatible with what `cmlp normalize` writes
 //! for a collection: pretty JSON, sorted keys, trailing newline.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -37,4 +37,68 @@ pub fn write_accounts(dir: &Path, items: &BTreeMap<String, Value>) -> Result<(),
     let path = dir.join("Account.json");
     std::fs::write(&path, account_file_text(items))
         .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+#[derive(Deserialize)]
+struct ServerFile {
+    object: String,
+    items: BTreeMap<String, Value>,
+}
+
+/// An account that exists on the server (from a cmlp-normalized plan).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ServerAccount {
+    pub name: String,
+    pub domain: String,
+    pub kind: String,
+}
+
+/// Read `Account.json` of a server plan directory.
+pub fn read_server_accounts(dir: &Path) -> Result<Vec<ServerAccount>, String> {
+    let path = dir.join("Account.json");
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    server_accounts(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+pub fn server_accounts(text: &str) -> Result<Vec<ServerAccount>, String> {
+    let f: ServerFile = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if f.object != "Account" {
+        return Err(format!("object is {}, expected Account", f.object));
+    }
+    let mut out = Vec::new();
+    for (key, v) in f.items {
+        let Some((name, domain)) = key.split_once('|') else {
+            return Err(format!("item {key:?} is not of the form name|domain"));
+        };
+        let kind = v.get("@type").and_then(Value::as_str).unwrap_or("?");
+        out.push(ServerAccount {
+            name: name.to_string(),
+            domain: domain.to_string(),
+            kind: kind.to_string(),
+        });
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// Accounts on the server that are neither generated nor left alone, as
+/// `name<TAB>domain<TAB>type` lines (sorted, one per account).
+pub fn prune_list(
+    server: &[ServerAccount],
+    items: &BTreeMap<String, Value>,
+    leave_alone: &[String],
+) -> String {
+    let mut text = String::new();
+    for a in server {
+        let key = format!("{}@{}", a.name, a.domain).to_ascii_lowercase();
+        let declared = items
+            .keys()
+            .any(|k| k.replace('|', "@").to_ascii_lowercase() == key);
+        if declared || leave_alone.contains(&key) {
+            continue;
+        }
+        text.push_str(&format!("{}\t{}\t{}\n", a.name, a.domain, a.kind));
+    }
+    text
 }

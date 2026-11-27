@@ -12,11 +12,13 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MembersWithoutMailbox {
-    /// Emit an account named after the person in `default_domain`, so the
-    /// membership has somewhere to live.
-    #[default]
+    /// Emit an account named after the person's id in `default_domain`, so
+    /// the membership has somewhere to live. The account name is an address:
+    /// `<id>@<default_domain>` becomes deliverable. Opt-in only.
     Create,
-    /// Emit nothing; the membership is not mirrored.
+    /// Emit nothing: no account, no address, the membership is not mirrored.
+    /// The check output says so.
+    #[default]
     Skip,
     /// Report a problem.
     Fail,
@@ -82,6 +84,25 @@ pub struct Defaults {
     pub group: Map<String, Value>,
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonCfg {
+    /// Keeps an account that already exists under another name. Default:
+    /// the local part of the person's mailbox. The name is an address in the
+    /// mailbox's domain, so a name that differs from the mailbox local part
+    /// keeps `<name>@<domain>` deliverable.
+    pub account_name: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccountCfg {
+    /// Plus-form aliases that exist on the server only (apps send from them).
+    /// Merged after the declared aliases, in this order; never replacing.
+    #[serde(default)]
+    pub extra_aliases: Vec<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -103,6 +124,12 @@ pub struct Config {
     pub user_description: Description,
     #[serde(default)]
     pub defaults: Defaults,
+    /// Per person (by declared id): facts about an existing account.
+    #[serde(default)]
+    pub people: BTreeMap<String, PersonCfg>,
+    /// Per account (`name@domain`): server-only additions.
+    #[serde(default)]
+    pub accounts: BTreeMap<String, AccountCfg>,
     /// Per-account top-level fields, keyed `name@domain`, replacing the
     /// defaults (for facts only the server knows, e.g. a quota).
     #[serde(default)]
@@ -138,6 +165,14 @@ impl Config {
         for k in &mut self.leave_alone {
             *k = k.to_ascii_lowercase();
         }
+        self.accounts = std::mem::take(&mut self.accounts)
+            .into_iter()
+            .map(|(k, v)| (k.to_ascii_lowercase(), v))
+            .collect();
+        self.overrides = std::mem::take(&mut self.overrides)
+            .into_iter()
+            .map(|(k, v)| (k.to_ascii_lowercase(), v))
+            .collect();
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -175,7 +210,30 @@ impl Config {
             }
             _ => {}
         }
-        for k in self.leave_alone.iter().chain(self.overrides.keys()) {
+        for (id, p) in &self.people {
+            if let Some(n) = &p.account_name {
+                if n.is_empty() || n.contains('@') || n.chars().any(char::is_whitespace) {
+                    return Err(format!(
+                        "config: people.{id}.account_name {n:?} is not a name"
+                    ));
+                }
+            }
+        }
+        for (k, o) in &self.overrides {
+            for f in ["aliases", "name", "domainId"] {
+                if o.contains_key(f) {
+                    return Err(format!(
+                        "config: overrides.{k:?} must not set {f}; use accounts.{k:?}.extra_aliases for aliases"
+                    ));
+                }
+            }
+        }
+        for k in self
+            .leave_alone
+            .iter()
+            .chain(self.overrides.keys())
+            .chain(self.accounts.keys())
+        {
             if split_key(k).is_none() {
                 return Err(format!("config: {k:?} is not of the form name@domain"));
             }
@@ -210,7 +268,8 @@ mod tests {
 
     #[test]
     fn minimal_config_has_defaults() {
-        let c = Config::parse("domains=[\"Example.ORG\"]\ndefault_domain=\"example.org\"").unwrap();
+        let c = Config::parse("domains=[\"Example.ORG\"]").unwrap();
+        assert_eq!(c.members_without_mailbox, MembersWithoutMailbox::Skip);
         assert_eq!(c.domains, ["example.org"]);
         assert_eq!(c.attributes.mailbox, "mailbox");
         assert_eq!(c.attributes.alias_count, 12);
@@ -223,8 +282,9 @@ mod tests {
         for t in [
             "domains=[]",
             "domains=[\"a b\"]",
-            "domains=[\"example.org\"]",
+            "domains=[\"example.org\"]\nmembers_without_mailbox=\"create\"",
             "domains=[\"example.org\"]\ndefault_domain=\"example.net\"",
+            "domains=[\"example.org\"]\n[people.a]\naccount_name=\"x@y\"",
             "domains=[\"example.org\"]\nmembers_without_mailbox=\"skip\"\ndomain_ref=\"x\"",
             "domains=[\"example.org\"]\nmembers_without_mailbox=\"skip\"\nleave_alone=[\"nodomain\"]",
             "domains=[\"example.org\"]\nmembers_without_mailbox=\"skip\"\nunknown=1",

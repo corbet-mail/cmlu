@@ -19,7 +19,7 @@ writes.
 
 ### `cmlu render --users F --groups F --config F --out DIR`
 
-Writes `DIR/Account.json` (nothing else in `DIR` is touched). Exit code `0`
+Writes `DIR/Account.json` (nothing else in `DIR` is touched). With `--prune-list FILE --server-plan DIR` it also writes the accounts in `DIR/Account.json` (cmlp normalized form) that are neither declared nor left alone, one per line: name, domain, type, tab separated. cmlu never deletes. Exit code `0`
 written, `1` the declaration has problems (nothing is written, the problems go
 to standard error), `2` error (unreadable or broken input).
 
@@ -39,24 +39,29 @@ error. It reports:
 * a person who is a member of a team group that is not declared,
 * with `members_without_mailbox = "fail"`, a team member without a mailbox.
 
-Notes that are not errors (a team group without mailbox, aliases without
-mailbox, a created account) go to standard error as `note: ...`.
+* a plus-form address in the declaration, or an extra alias that is not a
+  plus-form of an address of its account.
+
+Notes that are not errors (a team member skipped for lack of a mailbox, a
+team group without mailbox, a created account) are lines `note: ...` on
+standard output of `check` and standard error of `render`.
 
 ## Mapping
 
 | Declaration | Plan (`Account.json`, key `name\|domain`) |
 |---|---|
-| person with `mailbox` | `User` account, `name` = the person's id, domain = domain of the mailbox |
-| mailbox, then `mailalias1..N` | the user's `aliases` list, in that order (`0`, `1`, ...); each alias has its own `domainId` |
+| person with `mailbox` | `User` account, `name` = local part of the mailbox, domain = domain of the mailbox: the primary address IS the mailbox, no id-named address exists. `[people.<id>] account_name` keeps an account that already exists under another name; then `<name>@<domain>` is an address too (a note says so) and the mailbox becomes alias 0 |
+| `mailalias1..N` | the user's `aliases` (`0`, `1`, ...); each alias has its own `domainId` |
+| `accounts."name@domain".extra_aliases` | server-only plus-form aliases, appended after the declared ones, never replacing them |
 | `displayName` | `description` (`user_description = "none"` turns it off) |
 | group `<team_prefix>x` with `mailbox` | `Group` account, `name` = local part of the mailbox, domain = its domain |
 | the group's `mailalias1..N` | the group's `aliases`; the mailbox is the name, not an alias |
 | the person's `groups` entries that are teams | `memberGroupIds` on the person's account (`{"<ref:Account:support\|example.org>": true}`), always present on users so a removal propagates |
-| person without mailbox, member of a team | per `members_without_mailbox`: `create` (account named after the person in `default_domain`), `skip`, or `fail` |
+| person without mailbox, member of a team | per `members_without_mailbox`: `skip` (default: no account, no address; `check` prints a note), `fail`, or `create` (account named after the id in `default_domain`: `<id>@<default_domain>` becomes a deliverable address, a note says so) |
 
 Everything else in an account (`locale`, `roles`, `quotas`, ...) comes from
 built-in defaults, then `[defaults.user]` / `[defaults.group]`, then
-`[overrides."name@domain"]`; each replaces whole top-level fields.
+`[overrides."name@domain"]`; each replaces whole top-level fields (`aliases`, `name` and `domainId` cannot be overridden).
 
 ## Config
 
@@ -67,7 +72,9 @@ built-in defaults, then `[defaults.user]` / `[defaults.group]`, then
 | `domains` | the mail domains (required) |
 | `domain_ref` | how a domain is referenced in the plan; default `<ref:Domain:{domain}>` |
 | `default_domain` | domain for members without a mailbox |
-| `members_without_mailbox` | `create` (default), `skip`, `fail` |
+| `members_without_mailbox` | `skip` (default), `fail`, `create` |
+| `people.<id>.account_name` | legacy account name for a person |
+| `accounts."name@domain".extra_aliases` | server-only plus-form aliases (base must be an address of the account) |
 | `user_description` | `display-name` (default) or `none` |
 | `team_prefix` | default `mailbox_` |
 | `attributes.mailbox`, `.alias_prefix`, `.alias_count` | defaults `mailbox`, `mailalias`, `12` |
@@ -80,7 +87,9 @@ built-in defaults, then `[defaults.user]` / `[defaults.group]`, then
 * No network, no server contact, no secrets, no credentials.
 * No pruning: an account removed from the declaration disappears from the
   plan, and cmlp does not delete on the server (`cmlp diff` reports it).
-* No catch-all addresses (`@example.org`) and no sub-address variants.
+* No catch-all addresses (`@example.org`). Plus-forms (`a+x@example.org`) are
+  rejected in the declaration; they are allowed only as server-only
+  `extra_aliases` in the config.
 * It does not read LDAP; the declaration files are the input.
 
 ## Build and test
