@@ -1,0 +1,11 @@
+[
+  {"id": "alice", "displayName": "Alice Example", "firstName": "Alice", "lastName": "Example",
+   "groups": ["staff", "mailbox_support", "mailbox_sales"],
+   "mailbox": "Alice@example.org", "mailalias1": "a.example@example.org", "mailalias2": "alice@example.net", "uidnumber": "1000"},
+  {"id": "bob", "displayName": "Bob Sample", "firstName": "Bob", "lastName": "Sample",
+   "groups": ["staff", "mailbox_support", "mailbox_ops"], "mailbox": "bob@example.net"},
+  {"id": "carol", "displayName": "Carol Test", "firstName": "Carol", "lastName": "Test",
+   "groups": ["mailbox_sales"]},
+  {"id": "dave", "displayName": "", "firstName": "", "lastName": "", "groups": ["staff"],
+   "mailalias1": "ignored@example.org"}
+]
