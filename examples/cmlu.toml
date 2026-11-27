@@ -1,0 +1,39 @@
+# Synthetic example config; the real one lives in a private repository.
+
+# The mail domains. Every address must belong to one of them.
+domains = ["example.org", "example.net"]
+
+# How a domain is referenced in the plan ({domain} is replaced).
+domain_ref = "<ref:Domain:{domain}>"
+
+# Domain of the account made for a team member without a mailbox.
+default_domain = "example.org"
+
+# What to do with a team member without a mailbox: create | skip | fail.
+members_without_mailbox = "create"
+
+# Where a user's description comes from: display-name | none.
+user_description = "display-name"
+
+# Groups with this prefix and a mailbox attribute are team mailboxes.
+team_prefix = "mailbox_"
+
+# Accounts that exist on the server but not in the declaration
+# (name@domain). They are never generated and never taken over.
+leave_alone = ["alice-old@example.org"]
+
+[attributes]
+mailbox = "mailbox"
+alias_prefix = "mailalias"
+alias_count = 12
+
+# Top-level account fields that replace the built-in ones.
+[defaults.user]
+locale = "en-US"
+
+[defaults.group]
+roles = { "@type" = "Default" }
+
+# Per-account facts only the server knows (key: name@domain).
+[overrides."bob@example.net"]
+quotas = { maxAppPasswords = 20 }

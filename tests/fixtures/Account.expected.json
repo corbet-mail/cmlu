@@ -1,0 +1,153 @@
+{
+  "object": "Account",
+  "matchOn": [
+    "name",
+    "domainId"
+  ],
+  "items": {
+    "alice|example.org": {
+      "@type": "User",
+      "aliases": {
+        "0": {
+          "description": null,
+          "domainId": "<ref:Domain:example.org>",
+          "enable": true,
+          "name": "alice"
+        },
+        "1": {
+          "description": null,
+          "domainId": "<ref:Domain:example.org>",
+          "enable": true,
+          "name": "a.example"
+        },
+        "2": {
+          "description": null,
+          "domainId": "<ref:Domain:example.net>",
+          "enable": true,
+          "name": "alice"
+        }
+      },
+      "description": "Alice Example",
+      "domainId": "<ref:Domain:example.org>",
+      "encryptionAtRest": {
+        "@type": "Disabled"
+      },
+      "externalId": null,
+      "locale": "en-US",
+      "memberGroupIds": {
+        "<ref:Account:sales|example.net>": true,
+        "<ref:Account:support|example.org>": true
+      },
+      "memberTenantId": null,
+      "name": "alice",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {},
+      "roles": {
+        "@type": "User"
+      },
+      "timeZone": null
+    },
+    "bob|example.net": {
+      "@type": "User",
+      "aliases": {
+        "0": {
+          "description": null,
+          "domainId": "<ref:Domain:example.net>",
+          "enable": true,
+          "name": "bob"
+        }
+      },
+      "description": "Bob Sample",
+      "domainId": "<ref:Domain:example.net>",
+      "encryptionAtRest": {
+        "@type": "Disabled"
+      },
+      "externalId": null,
+      "locale": "en-US",
+      "memberGroupIds": {
+        "<ref:Account:support|example.org>": true
+      },
+      "memberTenantId": null,
+      "name": "bob",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {
+        "maxAppPasswords": 20
+      },
+      "roles": {
+        "@type": "User"
+      },
+      "timeZone": null
+    },
+    "carol|example.org": {
+      "@type": "User",
+      "aliases": {},
+      "description": "Carol Test",
+      "domainId": "<ref:Domain:example.org>",
+      "encryptionAtRest": {
+        "@type": "Disabled"
+      },
+      "externalId": null,
+      "locale": "en-US",
+      "memberGroupIds": {
+        "<ref:Account:sales|example.net>": true
+      },
+      "memberTenantId": null,
+      "name": "carol",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {},
+      "roles": {
+        "@type": "User"
+      },
+      "timeZone": null
+    },
+    "sales|example.net": {
+      "@type": "Group",
+      "aliases": {},
+      "description": null,
+      "domainId": "<ref:Domain:example.net>",
+      "externalId": null,
+      "locale": "en-US",
+      "memberTenantId": null,
+      "name": "sales",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {},
+      "roles": {
+        "@type": "Default"
+      },
+      "timeZone": null
+    },
+    "support|example.org": {
+      "@type": "Group",
+      "aliases": {
+        "0": {
+          "description": null,
+          "domainId": "<ref:Domain:example.org>",
+          "enable": true,
+          "name": "help"
+        }
+      },
+      "description": null,
+      "domainId": "<ref:Domain:example.org>",
+      "externalId": null,
+      "locale": "en-US",
+      "memberTenantId": null,
+      "name": "support",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {},
+      "roles": {
+        "@type": "Default"
+      },
+      "timeZone": null
+    }
+  }
+}
