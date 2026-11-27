@@ -42,7 +42,7 @@ const MINI: &str = "domains=[\"example.org\",\"example.net\"]\ndefault_domain=\"
 fn fixture_is_valid_and_matches_the_golden_file() {
     let out = fixture();
     assert_eq!(out.problems, Vec::<String>::new());
-    assert_eq!((out.users, out.groups), (3, 2));
+    assert_eq!((out.users, out.groups), (2, 2));
     assert_eq!(plan::account_file_text(&out.items), EXPECTED);
 }
 
@@ -52,12 +52,13 @@ fn people_and_teams_map_as_derived() {
     let a = &out.items["alice|example.org"];
     assert_eq!(a["@type"], "User");
     assert_eq!(a["description"], "Alice Example");
-    // mailbox first (lowercased), then the aliases in order
-    let names: Vec<_> = (0..3)
+    // named after the mailbox (lowercased), so the mailbox is not an alias
+    assert_eq!(a["name"], "alice");
+    let names: Vec<_> = (0..2)
         .map(|i| a["aliases"][i.to_string()]["name"].clone())
         .collect();
-    assert_eq!(names, [json!("alice"), json!("a.example"), json!("alice")]);
-    assert_eq!(a["aliases"]["2"]["domainId"], "<ref:Domain:example.net>");
+    assert_eq!(names, [json!("a.example"), json!("alice")]);
+    assert_eq!(a["aliases"]["1"]["domainId"], "<ref:Domain:example.net>");
     assert_eq!(
         a["memberGroupIds"],
         json!({"<ref:Account:sales|example.net>": true, "<ref:Account:support|example.org>": true})
@@ -66,40 +67,134 @@ fn people_and_teams_map_as_derived() {
     let g = &out.items["support|example.org"];
     assert_eq!(g["@type"], "Group");
     assert_eq!(g["description"], Value::Null);
+    // declared alias first, then the server-only plus-forms, in config order
+    let names: Vec<_> = (0..3)
+        .map(|i| g["aliases"][i.to_string()]["name"].clone())
+        .collect();
     assert_eq!(
-        g["aliases"],
-        json!({"0": {"description": null, "domainId": "<ref:Domain:example.org>", "enable": true, "name": "help"}})
+        names,
+        [json!("help"), json!("support+app1"), json!("help+app2")]
     );
     assert!(g.get("memberGroupIds").is_none());
-    // the team without mailbox gives no membership
+    // legacy account name: kept, and the mailbox becomes alias 0
+    let b = &out.items["bobby|example.net"];
+    assert_eq!(b["aliases"]["0"]["name"], "bob");
     assert_eq!(
-        out.items["bob|example.net"]["memberGroupIds"],
+        b["memberGroupIds"],
         json!({"<ref:Account:support|example.org>": true})
     );
-    // override applied
-    assert_eq!(
-        out.items["bob|example.net"]["quotas"],
-        json!({"maxAppPasswords": 20})
-    );
+    assert!(!out.items.contains_key("bob|example.net"));
+    assert_eq!(b["quotas"], json!({"maxAppPasswords": 20}));
 }
 
 #[test]
 fn member_without_mailbox_follows_the_switch() {
+    // default: skip, with a clear note, no account and no address
     let out = fixture();
+    assert!(!out.items.keys().any(|k| k.starts_with("carol|")));
+    assert!(out
+        .notes
+        .iter()
+        .any(|n| n.contains("user carol") && n.contains("no account, no address")));
+    assert!(!out.items.contains_key("dave|example.org"));
+    // create is opt-in and says what it does
+    let create = format!("{MINI}members_without_mailbox=\"create\"\n");
+    let out = run(USERS, GROUPS, &create);
     let c = &out.items["carol|example.org"];
     assert_eq!(c["aliases"], json!({}));
     assert_eq!(
         c["memberGroupIds"],
         json!({"<ref:Account:sales|example.net>": true})
     );
-    // not a member of a team: no account
-    assert!(!out.items.contains_key("dave|example.org"));
-    let skip = format!("{MINI}members_without_mailbox=\"skip\"\n");
-    let out = run(USERS, GROUPS, &skip);
-    assert!(!out.items.contains_key("carol|example.org") && out.problems.is_empty());
+    assert!(out
+        .notes
+        .iter()
+        .any(|n| n.contains("carol@example.org is a deliverable address")));
     let fail = format!("{MINI}members_without_mailbox=\"fail\"\n");
     let p = problems(USERS, GROUPS, &fail);
     assert_eq!(p, ["user carol: member of a team but has no mailbox"]);
+}
+
+#[test]
+fn extra_aliases_merge_and_are_checked() {
+    let users = r#"[{"id":"a","mailbox":"a@example.org","mailalias1":"b@example.org"}]"#;
+    let cfg = |extra: &str| format!("{MINI}[accounts.\"a@example.org\"]\nextra_aliases={extra}\n");
+    let out = run(
+        users,
+        "[]",
+        &cfg(r#"["a+x@example.org","B+y@example.org"]"#),
+    );
+    assert_eq!(out.problems, Vec::<String>::new());
+    let al = &out.items["a|example.org"]["aliases"];
+    let names: Vec<_> = (0..3).map(|i| al[i.to_string()]["name"].clone()).collect();
+    assert_eq!(names, [json!("b"), json!("a+x"), json!("b+y")]);
+    // plus-forms in the declaration are rejected
+    let p = problems(
+        r#"[{"id":"a","mailbox":"a@example.org","mailalias1":"a+x@example.org"}]"#,
+        "[]",
+        MINI,
+    );
+    assert_eq!(p.len(), 1);
+    assert!(p[0].contains("plus-form") && p[0].contains("extra_aliases"));
+    let p = problems(r#"[{"id":"a","mailbox":"a+x@example.org"}]"#, "[]", MINI);
+    assert!(p[0].contains("plus-form"));
+    // extras must be plus-forms of an address of that account, unique, in a domain, on an existing account
+    for (extra, what) in [
+        (r#"["c+x@example.org"]"#, "not a plus-form of an address"),
+        (r#"["b@example.org"]"#, "not a plus-form"),
+        (r#"["a+x@example.com"]"#, "not in a configured domain"),
+        (r#"["a+x@example.org","a+x@example.org"]"#, "claimed twice"),
+    ] {
+        let p = problems(users, "[]", &cfg(extra));
+        assert!(p.iter().any(|l| l.contains(what)), "{extra}: {p:?}");
+    }
+    let p = problems(
+        users,
+        "[]",
+        &format!("{MINI}[accounts.\"ghost@example.org\"]\nextra_aliases=[]\n"),
+    );
+    assert!(p[0].contains("no such generated account"));
+    // an override must not replace aliases
+    assert!(Config::parse(&format!(
+        "{MINI}[overrides.\"a@example.org\"]\naliases={{}}\n"
+    ))
+    .is_err());
+}
+
+#[test]
+fn account_name_defaults_to_the_mailbox_local_part() {
+    let users = r#"[{"id":"uid1","mailbox":"first.last@example.net"}]"#;
+    let out = run(users, "[]", MINI);
+    assert!(out.items.contains_key("first.last|example.net"));
+    assert_eq!(out.items["first.last|example.net"]["aliases"], json!({}));
+    // no uid-named address exists
+    assert!(!out.items.keys().any(|k| k.starts_with("uid1|")));
+    // a legacy name is an address of its own and must not clash
+    let cfg = format!("{MINI}[people.uid1]\naccount_name=\"old\"\n");
+    let out = run(users, "[]", &cfg);
+    assert!(out.items.contains_key("old|example.net"));
+    assert_eq!(
+        out.items["old|example.net"]["aliases"]["0"]["name"],
+        "first.last"
+    );
+    let both = r#"[{"id":"uid1","mailbox":"first.last@example.net"},{"id":"u2","mailbox":"old@example.net"}]"#;
+    assert!(!problems(both, "[]", &cfg).is_empty());
+}
+
+#[test]
+fn prune_list_names_undeclared_accounts_only() {
+    let server = r#"{"object":"Account","matchOn":["name","domainId"],"items":{
+        "alice|example.org":{"@type":"User"},"gone|example.org":{"@type":"User"},
+        "oldteam|example.net":{"@type":"Group"},"keep|example.org":{"@type":"User"}}}"#;
+    let s = plan::server_accounts(server).unwrap();
+    let out = fixture();
+    let text = plan::prune_list(&s, &out.items, &["keep@example.org".to_string()]);
+    assert_eq!(
+        text,
+        "gone\texample.org\tUser\noldteam\texample.net\tGroup\n"
+    );
+    assert!(plan::server_accounts("{}").is_err());
+    assert!(plan::server_accounts(r#"{"object":"Domain","items":{}}"#).is_err());
 }
 
 #[test]
@@ -126,9 +221,9 @@ fn duplicate_addresses_fail() {
     let users = r#"[{"id":"a","mailbox":"x@example.org"},{"id":"b","mailbox":"X@example.org"},
         {"id":"c","mailbox":"c@example.org","mailalias1":"x@example.org"}]"#;
     let p = problems(users, "[]", MINI);
-    assert_eq!(p.len(), 2, "{p:?}");
+    assert_eq!(p.len(), 3, "{p:?}");
     assert!(p[0].contains("x@example.org") && p[0].contains("user a") && p[0].contains("user b"));
-    assert!(p[1].contains("user a mailbox") && p[1].contains("user c alias 1"));
+    assert!(p[2].contains("user a mailbox") && p[2].contains("user c alias 1"));
     // person against group, alias against mailbox of the same entry
     let users = r#"[{"id":"a","mailbox":"t@example.org","mailalias1":"t@example.org"}]"#;
     assert_eq!(problems(users, "[]", MINI).len(), 1);
@@ -238,7 +333,7 @@ fn cli_check_and_render() {
         .unwrap();
     assert_eq!(o.status.code(), Some(0));
     assert!(
-        String::from_utf8_lossy(&o.stdout).starts_with("ok: 3 user account(s), 2 group account(s)")
+        String::from_utf8_lossy(&o.stdout).contains("ok: 2 user account(s), 2 group account(s)")
     );
     let out = d.join("plan");
     let o = cmlu()
@@ -283,7 +378,13 @@ fn cli_exit_codes() {
         .output()
         .unwrap();
     assert_eq!(o.status.code(), Some(1));
-    assert_eq!(String::from_utf8_lossy(&o.stdout).lines().count(), 1);
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .filter(|l| !l.starts_with("note:"))
+            .count(),
+        1
+    );
     // render with problems writes nothing
     let out = d.join("no-plan");
     let o = cmlu()
@@ -318,4 +419,50 @@ fn cli_exit_codes() {
         .unwrap();
     assert_eq!(o.status.code(), Some(2));
     let _ = u;
+}
+
+#[test]
+fn cli_prune_list() {
+    let d = scratch("cli-prune");
+    let (u, g, c) = files(&d);
+    let sp = d.join("server");
+    std::fs::create_dir_all(&sp).unwrap();
+    std::fs::write(
+        sp.join("Account.json"),
+        r#"{"object":"Account","matchOn":["name","domainId"],"items":{"alice|example.org":{"@type":"User"},"zed|example.org":{"@type":"User"}}}"#,
+    )
+    .unwrap();
+    let (out, list) = (d.join("plan"), d.join("prune.txt"));
+    let o = cmlu()
+        .args([
+            "render", "--users", &u, "--groups", &g, "--config", &c, "--out",
+        ])
+        .arg(&out)
+        .arg("--prune-list")
+        .arg(&list)
+        .arg("--server-plan")
+        .arg(&sp)
+        .output()
+        .unwrap();
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&list).unwrap(),
+        "zed\texample.org\tUser\n"
+    );
+    // the two flags go together
+    let o = cmlu()
+        .args([
+            "render", "--users", &u, "--groups", &g, "--config", &c, "--out",
+        ])
+        .arg(&out)
+        .arg("--prune-list")
+        .arg(&list)
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(2));
 }

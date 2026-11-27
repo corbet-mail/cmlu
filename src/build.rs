@@ -36,7 +36,7 @@ pub struct Output {
 /// A lowercase `local@domain` address split into its parts.
 type Addr = (String, String);
 
-fn parse_addr(raw: &str, cfg: &Config, at: &str) -> Result<Addr, String> {
+fn parse_addr(raw: &str, cfg: &Config, at: &str, plus: bool) -> Result<Addr, String> {
     let s = raw.trim().to_ascii_lowercase();
     let Some((local, domain)) = s.split_once('@') else {
         return Err(format!("{at}: {raw:?} is not an address"));
@@ -48,6 +48,11 @@ fn parse_addr(raw: &str, cfg: &Config, at: &str) -> Result<Addr, String> {
     }
     if domain.contains('@') || s.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(format!("{at}: {raw:?} is not an address"));
+    }
+    if !plus && local.contains('+') {
+        return Err(format!(
+            "{at}: {raw:?} is a plus-form; list it under accounts.\"name@domain\".extra_aliases, not in the declaration"
+        ));
     }
     if !cfg.domains.iter().any(|d| d == domain) {
         return Err(format!("{at}: {raw:?} is not in a configured domain"));
@@ -63,6 +68,8 @@ struct Ctx<'a> {
     /// `name@domain` -> who claims it
     accounts: BTreeMap<String, String>,
     leave_alone: BTreeSet<&'a str>,
+    /// `name@domain` of an account -> every address it answers to (without extras)
+    own: BTreeMap<String, Vec<String>>,
 }
 
 impl<'a> Ctx<'a> {
@@ -112,7 +119,7 @@ impl<'a> Ctx<'a> {
             Ok(None) => None,
             Ok(Some(raw)) => {
                 let at = format!("{label} {}", cfg.attributes.mailbox);
-                match parse_addr(raw, cfg, &at) {
+                match parse_addr(raw, cfg, &at, false) {
                     Ok(a) => Some(a),
                     Err(m) => {
                         self.problem(m);
@@ -151,7 +158,7 @@ impl<'a> Ctx<'a> {
                 Ok(None) => self.problem(format!(
                     "{label}: {key} is empty or missing but {prefix}{top} is set"
                 )),
-                Ok(Some(raw)) => match parse_addr(raw, cfg, &format!("{label} {key}")) {
+                Ok(Some(raw)) => match parse_addr(raw, cfg, &format!("{label} {key}"), false) {
                     Ok(a) => aliases.push(a),
                     Err(m) => self.problem(m),
                 },
@@ -211,6 +218,71 @@ impl<'a> Ctx<'a> {
         Value::Object(m)
     }
 
+    /// Merge the server-only aliases after the declared ones.
+    fn extras(&mut self) {
+        let cfg = self.cfg;
+        for (key, ac) in &cfg.accounts {
+            let (n, d) = crate::config::split_key(key).unwrap_or((key, ""));
+            let ikey = self
+                .out
+                .items
+                .keys()
+                .find(|k| k.to_ascii_lowercase() == format!("{n}|{d}"))
+                .cloned();
+            let Some(ikey) = ikey else {
+                self.problem(format!(
+                    "config accounts.{key:?}: no such generated account"
+                ));
+                continue;
+            };
+            let own = self.own.get(key).cloned().unwrap_or_default();
+            let mut add: Vec<Addr> = Vec::new();
+            for raw in &ac.extra_aliases {
+                let at = format!("config accounts.{key:?} extra alias");
+                let a = match parse_addr(raw, cfg, &at, true) {
+                    Ok(a) => a,
+                    Err(m) => {
+                        self.problem(m);
+                        continue;
+                    }
+                };
+                let Some((base, _)) = a.0.split_once('+') else {
+                    self.problem(format!("{at}: {raw:?} is not a plus-form"));
+                    continue;
+                };
+                if base.is_empty() || a.0.ends_with('+') {
+                    self.problem(format!("{at}: {raw:?} is not a plus-form"));
+                    continue;
+                }
+                if !own.contains(&format!("{base}@{}", a.1)) {
+                    self.problem(format!(
+                        "{at}: {raw:?} is not a plus-form of an address of {key}"
+                    ));
+                    continue;
+                }
+                self.claim_addr(&a, &format!("config accounts.{key:?} extra alias"));
+                add.push(a);
+            }
+            let Some(Value::Object(obj)) = self.out.items.get(&ikey).cloned() else {
+                continue;
+            };
+            let mut obj = obj;
+            let mut aliases = match obj.remove("aliases") {
+                Some(Value::Object(m)) => m,
+                _ => Map::new(),
+            };
+            for (local, domain) in add {
+                let i = aliases.len();
+                aliases.insert(
+                    i.to_string(),
+                    json!({"description": null, "domainId": cfg.domain_ref(&domain), "enable": true, "name": local}),
+                );
+            }
+            obj.insert("aliases".into(), Value::Object(aliases));
+            self.out.items.insert(ikey, Value::Object(obj));
+        }
+    }
+
     fn insert(&mut self, name: &str, domain: &str, mut obj: Map<String, Value>) {
         obj.insert("name".into(), json!(name));
         obj.insert("domainId".into(), json!(self.cfg.domain_ref(domain)));
@@ -235,6 +307,7 @@ pub fn build(people: &[Person], groups: &[Group], cfg: &Config) -> Output {
         addrs: BTreeMap::new(),
         accounts: BTreeMap::new(),
         leave_alone: cfg.leave_alone.iter().map(String::as_str).collect(),
+        own: BTreeMap::new(),
     };
 
     // Teams first: people refer to them.
@@ -256,6 +329,9 @@ pub fn build(people: &[Person], groups: &[Group], cfg: &Config) -> Output {
                 let mut obj = cx.base(false);
                 obj.insert("@type".into(), json!("Group"));
                 obj.insert("aliases".into(), cx.alias_map(None, &aliases));
+                let mut own = vec![format!("{}@{}", mb.0, mb.1)];
+                own.extend(aliases.iter().map(|a| format!("{}@{}", a.0, a.1)));
+                cx.own.insert(format!("{}@{}", mb.0, mb.1), own);
                 cx.insert(&mb.0, &mb.1, obj);
                 cx.out.groups += 1;
                 teams.insert(&g.name, key);
@@ -291,7 +367,7 @@ pub fn build(people: &[Person], groups: &[Group], cfg: &Config) -> Output {
             None => match cfg.members_without_mailbox {
                 MembersWithoutMailbox::Skip => {
                     cx.out.notes.push(format!(
-                        "{label} has no mailbox; its team membership is not mirrored"
+                        "{label} has no mailbox and is in a team: no account, no address, membership not mirrored"
                     ));
                     continue;
                 }
@@ -302,7 +378,8 @@ pub fn build(people: &[Person], groups: &[Group], cfg: &Config) -> Output {
                 MembersWithoutMailbox::Create => {
                     let d = cfg.default_domain.clone().unwrap_or_default();
                     cx.out.notes.push(format!(
-                        "{label} has no mailbox; account created in the default domain"
+                        "{label} has no mailbox; account created, so {}@{} is a deliverable address",
+                        p.id, d
                     ));
                     (d, None)
                 }
@@ -314,10 +391,41 @@ pub fn build(people: &[Person], groups: &[Group], cfg: &Config) -> Output {
         for (i, a) in aliases.iter().enumerate() {
             cx.claim_addr(a, &format!("{label} alias {}", i + 1));
         }
-        cx.claim_account(&p.id, &domain, &label);
+        let name = match (
+            &cfg.people.get(&p.id).and_then(|c| c.account_name.clone()),
+            &mailbox,
+        ) {
+            (Some(n), _) => n.clone(),
+            (None, Some(mb)) => mb.0.clone(),
+            (None, None) => p.id.clone(),
+        };
+        // The account name is an address too; it is the mailbox unless a
+        // legacy name or a mailbox-less account makes it a separate one.
+        let name_is_mailbox = mailbox.as_ref().is_some_and(|mb| mb.0 == name);
+        if !name_is_mailbox {
+            let a = (name.to_ascii_lowercase(), domain.clone());
+            cx.claim_addr(&a, &format!("{label} account name"));
+            if mailbox.is_some() {
+                cx.out.notes.push(format!(
+                    "{label}: account name {name} differs from the mailbox, so {name}@{domain} is a deliverable address"
+                ));
+            }
+        }
+        cx.claim_account(&name, &domain, &label);
+        let mut own: Vec<String> = Vec::new();
         let mut obj = cx.base(true);
         obj.insert("@type".into(), json!("User"));
-        obj.insert("aliases".into(), cx.alias_map(mailbox.as_ref(), &aliases));
+        let first = if name_is_mailbox {
+            None
+        } else {
+            mailbox.as_ref()
+        };
+        obj.insert("aliases".into(), cx.alias_map(first, &aliases));
+        own.push(format!("{name}@{domain}").to_ascii_lowercase());
+        own.extend(first.iter().map(|a| format!("{}@{}", a.0, a.1)));
+        own.extend(aliases.iter().map(|a| format!("{}@{}", a.0, a.1)));
+        cx.own
+            .insert(format!("{name}@{domain}").to_ascii_lowercase(), own);
         if let (crate::config::Description::DisplayName, Some(d)) =
             (cfg.user_description, &p.display_name)
         {
@@ -325,9 +433,10 @@ pub fn build(people: &[Person], groups: &[Group], cfg: &Config) -> Output {
         }
         let ids: Map<String, Value> = member_of.iter().map(|k| (k.clone(), json!(true))).collect();
         obj.insert("memberGroupIds".into(), Value::Object(ids));
-        cx.insert(&p.id, &domain, obj);
+        cx.insert(&name, &domain, obj);
         cx.out.users += 1;
     }
 
+    cx.extras();
     cx.out
 }

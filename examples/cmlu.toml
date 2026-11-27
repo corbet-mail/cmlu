@@ -6,11 +6,13 @@ domains = ["example.org", "example.net"]
 # How a domain is referenced in the plan ({domain} is replaced).
 domain_ref = "<ref:Domain:{domain}>"
 
-# Domain of the account made for a team member without a mailbox.
+# Domain of the account made (only with "create") for a team member without a mailbox.
 default_domain = "example.org"
 
-# What to do with a team member without a mailbox: create | skip | fail.
-members_without_mailbox = "create"
+# What to do with a team member without a mailbox: skip (default: no account,
+# no address) | create (an account named after the id: <id>@default_domain
+# becomes a deliverable address) | fail.
+members_without_mailbox = "skip"
 
 # Where a user's description comes from: display-name | none.
 user_description = "display-name"
@@ -35,5 +37,15 @@ locale = "en-US"
 roles = { "@type" = "Default" }
 
 # Per-account facts only the server knows (key: name@domain).
-[overrides."bob@example.net"]
+[overrides."bobby@example.net"]
 quotas = { maxAppPasswords = 20 }
+
+# An account that already exists under another name than the mailbox's local
+# part (the default name). The name stays an address of its own.
+[people.bob]
+account_name = "bobby"
+
+# Aliases that exist on the server only (plus-forms apps send from). Merged
+# after the declared aliases, never replacing them.
+[accounts."support@example.org"]
+extra_aliases = ["support+app1@example.org", "help+app2@example.org"]

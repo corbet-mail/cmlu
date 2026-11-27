@@ -12,15 +12,9 @@
           "description": null,
           "domainId": "<ref:Domain:example.org>",
           "enable": true,
-          "name": "alice"
-        },
-        "1": {
-          "description": null,
-          "domainId": "<ref:Domain:example.org>",
-          "enable": true,
           "name": "a.example"
         },
-        "2": {
+        "1": {
           "description": null,
           "domainId": "<ref:Domain:example.net>",
           "enable": true,
@@ -49,7 +43,7 @@
       },
       "timeZone": null
     },
-    "bob|example.net": {
+    "bobby|example.net": {
       "@type": "User",
       "aliases": {
         "0": {
@@ -70,37 +64,13 @@
         "<ref:Account:support|example.org>": true
       },
       "memberTenantId": null,
-      "name": "bob",
+      "name": "bobby",
       "permissions": {
         "@type": "Inherit"
       },
       "quotas": {
         "maxAppPasswords": 20
       },
-      "roles": {
-        "@type": "User"
-      },
-      "timeZone": null
-    },
-    "carol|example.org": {
-      "@type": "User",
-      "aliases": {},
-      "description": "Carol Test",
-      "domainId": "<ref:Domain:example.org>",
-      "encryptionAtRest": {
-        "@type": "Disabled"
-      },
-      "externalId": null,
-      "locale": "en-US",
-      "memberGroupIds": {
-        "<ref:Account:sales|example.net>": true
-      },
-      "memberTenantId": null,
-      "name": "carol",
-      "permissions": {
-        "@type": "Inherit"
-      },
-      "quotas": {},
       "roles": {
         "@type": "User"
       },
@@ -132,6 +102,18 @@
           "domainId": "<ref:Domain:example.org>",
           "enable": true,
           "name": "help"
+        },
+        "1": {
+          "description": null,
+          "domainId": "<ref:Domain:example.org>",
+          "enable": true,
+          "name": "support+app1"
+        },
+        "2": {
+          "description": null,
+          "domainId": "<ref:Domain:example.org>",
+          "enable": true,
+          "name": "help+app2"
         }
       },
       "description": null,
