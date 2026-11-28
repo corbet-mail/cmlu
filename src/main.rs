@@ -6,6 +6,26 @@ use cmlu::{adduser, build, config::Config, decl, plan, report};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+/// `println!` that ends the program quietly when stdout is closed
+/// (`cmlu names | head`) instead of panicking. Nothing is ever written to a
+/// file after a line is printed for it, so ending here loses nothing.
+macro_rules! println {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        if writeln!(std::io::stdout(), $($t)*).is_err() {
+            std::process::exit(0);
+        }
+    }};
+}
+macro_rules! print {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        if write!(std::io::stdout(), $($t)*).is_err() {
+            std::process::exit(0);
+        }
+    }};
+}
+
 /// Mail user tool: turns declared people and groups into the account part of
 /// a mail-server plan.
 ///
@@ -248,6 +268,10 @@ fn run(cli: Cli) -> Result<u8, String> {
             };
             let text = adduser::insert_line(&users_text, &added.person.id, &added.line)?;
             let i = &added.info;
+            // the file first: a closed stdout must not leave the person unwritten
+            if !dry_run {
+                adduser::write_atomic(&input.users, &text)?;
+            }
             println!("id: {}", i.id);
             println!(
                 "account: {}",
@@ -258,7 +282,6 @@ fn run(cli: Cli) -> Result<u8, String> {
             if dry_run {
                 println!("dry run: {} not changed", input.users.display());
             } else {
-                adduser::write_atomic(&input.users, &text)?;
                 println!("added to {}", input.users.display());
             }
             Ok(0)
