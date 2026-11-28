@@ -3,6 +3,7 @@
   {"id": "carmenb", "email": "carmen@contact.example", "displayName": "Carmen Barmettler", "firstName": "Carmen", "lastName": "Barmettler", "groups": ["mail", "mailbox_career", "mailbox_org"]},
   {"id": "cornelc", "email": "cornelius@contact.example", "displayName": "Cornelius Corbet", "firstName": "Cornelius", "lastName": "Corbet", "groups": ["staff"]},
   {"id": "foxgirl", "email": "fox@contact.example", "displayName": "", "firstName": "", "lastName": "", "groups": []},
+  {"id": "hansm", "email": "hans@contact.example", "displayName": "Hans-Peter M\u00fcller", "firstName": "Hans-Peter", "lastName": "M\u00fcller", "groups": ["mail"]},
   {"id": "jonathans", "email": "jonathan@contact.example", "displayName": "Jonathan Steffen", "firstName": "Jonathan", "lastName": "Steffen", "groups": ["staff"]},
   {"id": "lisah", "email": "lisa@contact.example", "displayName": "Lisa-Marie H\u00f6rle", "firstName": "Lisa-Marie", "lastName": "H\u00f6rle", "groups": ["mail"]},
   {"id": "richc", "email": "julian@contact.example", "displayName": "Julian Corbet", "firstName": "Julian Yves Richard", "lastName": "Corbet", "groups": ["lldap_admin", "mail", "staff"]},

@@ -97,7 +97,8 @@ pub struct Defaults {
 #[serde(deny_unknown_fields)]
 pub struct PersonCfg {
     /// Keeps an account that already exists under another name. Default: the
-    /// person's id. `<name>@<default_domain>` is an address of the person.
+    /// local part of the person's main address. `<name>@<default_domain>` is
+    /// an address of the person.
     pub account_name: Option<String>,
 }
 

@@ -55,7 +55,7 @@ fn info<'a>(out: &'a Output, id: &str) -> &'a cmlu::build::PersonInfo {
 fn fixture_is_valid_and_matches_the_golden_file() {
     let out = fixture();
     assert_eq!(out.problems, Vec::<String>::new());
-    assert_eq!((out.users, out.groups), (4, 2));
+    assert_eq!((out.users, out.groups), (5, 2));
     assert_eq!(plan::account_file_text(&out.items), EXPECTED);
 }
 
@@ -76,6 +76,16 @@ fn acceptance_case_of_the_fixture() {
     assert_eq!(info(&out, "lisah").booking, ["lisah"]);
     assert_eq!(a("carmen.barmettler|corbet.ch"), Vec::<String>::new());
     assert_eq!(a("testuser|corbet.ch"), ["test.user", "test"]);
+    // no pin needed: the account follows the main address
+    assert_eq!(info(&out, "carmenb").account, "carmen.barmettler");
+    assert_eq!(info(&out, "hansm").account, "hans-peter.mueller");
+    assert_eq!(
+        alias_names(&out.items["hans-peter.mueller|corbet.ch"]),
+        ["hans.mueller", "peter.mueller"]
+    );
+    assert!(!info(&out, "hansm")
+        .addresses
+        .contains(&"hansm@corbet.ch".to_string()));
     // the others have no account but their names are taken
     for id in ["admin", "cornelc", "foxgirl", "jonathans"] {
         assert!(!info(&out, id).mail, "{id}");
@@ -127,8 +137,8 @@ fn only_the_mail_group_gets_an_account() {
         {"id":"ben","firstName":"Ben","lastName":"Lee","groups":["staff"]}]"#;
     let out = run(users, "[]", MINI);
     assert_eq!(out.problems, Vec::<String>::new());
-    assert!(out.items.contains_key("ann|example.org"));
-    assert!(!out.items.contains_key("ben|example.org"));
+    assert!(out.items.contains_key("ann.lee|example.org"));
+    assert!(!out.items.contains_key("ben.lee|example.org"));
     // another mail group name
     let cfg = format!("{MINI}mail_group=\"post\"\n");
     let out = run(users, "[]", &cfg);
@@ -142,7 +152,7 @@ fn member_without_account_follows_the_switch() {
     let groups = r#"[{"name":"mailbox_t","mailbox":"t@example.org"}]"#;
     // default: skip, with a clear note, no account and no address
     let out = run(users, groups, MINI);
-    assert!(!out.items.contains_key("ben|example.org"));
+    assert!(!out.items.contains_key("ben.lee|example.org"));
     assert!(out
         .notes
         .iter()
@@ -150,8 +160,8 @@ fn member_without_account_follows_the_switch() {
     // create is opt-in and says what it does
     let create = format!("{MINI}members_without_mailbox=\"create\"\n");
     let out = run(users, groups, &create);
-    let b = &out.items["ben|example.org"];
-    assert_eq!(alias_names(b), ["ben.lee"]);
+    let b = &out.items["ben.lee|example.org"];
+    assert_eq!(alias_names(b), Vec::<String>::new());
     assert_eq!(
         b["memberGroupIds"],
         json!({"<ref:Account:t|example.org>": true})
@@ -159,7 +169,7 @@ fn member_without_account_follows_the_switch() {
     assert!(out
         .notes
         .iter()
-        .any(|n| n.contains("ben@example.org is a deliverable address")));
+        .any(|n| n.contains("ben.lee@example.org is a deliverable address")));
     let fail = format!("{MINI}members_without_mailbox=\"fail\"\n");
     assert_eq!(
         problems(users, groups, &fail),
@@ -170,7 +180,9 @@ fn member_without_account_follows_the_switch() {
 #[test]
 fn extra_aliases_merge_and_are_checked() {
     let users = r#"[{"id":"a","firstName":"Al","lastName":"Bee","groups":["mail"],"mailalias":["b@example.org"]}]"#;
-    let cfg = |extra: &str| format!("{MINI}[accounts.\"a@example.org\"]\nextra_aliases={extra}\n");
+    let cfg = |extra: &str| {
+        format!("{MINI}[people.a]\naccount_name=\"a\"\n[accounts.\"a@example.org\"]\nextra_aliases={extra}\n")
+    };
     let out = run(
         users,
         "[]",
@@ -220,7 +232,7 @@ fn stored_extras_are_validated() {
                 r#"[{{"id":"a","firstName":"Al","lastName":"Bee","groups":["mail"],"mailalias":{extra}}}]"#
             ),
             "[]",
-            MINI,
+            &format!("{MINI}[people.a]\naccount_name=\"a\"\n"),
         )
     };
     assert_eq!(one(r#"["x@example.net"]"#), Vec::<String>::new());
@@ -333,23 +345,54 @@ fn main_address_falls_back_to_extras_then_the_account() {
 }
 
 #[test]
-fn account_name_defaults_to_the_id() {
+fn account_name_is_the_main_address() {
     let users = r#"[{"id":"uid1","firstName":"First","lastName":"Last","groups":["mail"]}]"#;
     let out = run(users, "[]", MINI);
-    // named after the id; the first computed address is an alias
+    // named after the main address, not the id; the main address is no alias
+    assert!(out.items.contains_key("first.last|example.org"));
+    assert!(!out.items.contains_key("uid1|example.org"));
     assert_eq!(
-        out.items["uid1|example.org"]["aliases"]["0"]["name"],
-        "first.last"
+        alias_names(&out.items["first.last|example.org"]),
+        Vec::<String>::new()
     );
-    assert_eq!(alias_names(&out.items["uid1|example.org"]), ["first.last"]);
-    // a pinned name is an address of its own and must not clash
+    // a pinned name wins and is an address of its own
     let cfg = format!("{MINI}[people.uid1]\naccount_name=\"old\"\n");
     let out = run(users, "[]", &cfg);
-    assert!(out.items.contains_key("old|example.org"));
     assert_eq!(alias_names(&out.items["old|example.org"]), ["first.last"]);
-    let both = r#"[{"id":"uid1","firstName":"First","lastName":"Last","groups":["mail"]},
-        {"id":"old","firstName":"O","groups":["staff"]}]"#;
-    assert!(!problems(both, "[]", &cfg).is_empty());
+    // two accounts of one name
+    let two = r#"[{"id":"uid1","firstName":"First","lastName":"Last","groups":["mail"]},
+        {"id":"x","firstName":"Ol","lastName":"Dee","groups":["mail"]}]"#;
+    let cfg2 = format!("{cfg}[people.x]\naccount_name=\"old\"\n");
+    assert!(problems(two, "[]", &cfg2)
+        .iter()
+        .any(|l| l.contains("old@example.org")));
+    // without any address the id is the account name
+    let h = r#"[{"id":"fox","firstName":"","lastName":"","groups":["mail"]}]"#;
+    assert!(run(h, "[]", MINI).items.contains_key("fox|example.org"));
+    // a first extra gives the name when nothing is computable
+    let e = r#"[{"id":"zed","firstName":"J.","lastName":"","groups":["staff"],"mailalias":["z.x@example.org"]}]"#;
+    let out = run(e, "[]", MINI);
+    assert_eq!(out.people[0].account, "z.x");
+}
+
+#[test]
+fn the_id_alone_reserves_nothing() {
+    // an id equal to another person's main-address local part is no collision
+    let users = r#"[{"id":"al","firstName":"Zoe","lastName":"Bee","groups":[]},
+        {"id":"b","firstName":"Al","lastName":"Bee","groups":["mail"],"mailalias":["al@example.org"]}]"#;
+    assert_eq!(problems(users, "[]", MINI), Vec::<String>::new());
+    let users = r#"[{"id":"ben","firstName":"Zoe","lastName":"Bee","groups":["mail"]},
+        {"id":"zed","firstName":"Ben","lastName":"Bee","groups":["mail"]}]"#;
+    let out = run(users, "[]", MINI);
+    assert_eq!(out.problems, Vec::<String>::new());
+    assert_eq!(out.people[0].addresses, ["zoe.bee@example.org"]);
+    // a person without any address reserves nothing
+    let out = run(
+        r#"[{"id":"admin","firstName":"J.","lastName":"C."}]"#,
+        "[]",
+        MINI,
+    );
+    assert!(out.people[0].computed.is_empty());
 }
 
 #[test]
@@ -379,9 +422,8 @@ fn taken_names_of_people_without_an_account() {
     // c has no account, but its computed address stays taken
     let users = r#"[{"id":"c","firstName":"Cy","lastName":"Doe","groups":[]},
         {"id":"d","firstName":"Di","lastName":"Doe","groups":["mail"],"mailalias":["cy.doe@example.net"]}]"#;
-    let cfg = format!("{MINI}[accounts.\"d@example.org\"]\nextra_aliases=[]\n");
     // same local part in another domain is another address
-    assert!(problems(users, "[]", &cfg).is_empty());
+    assert!(problems(users, "[]", MINI).is_empty());
     let users = r#"[{"id":"c","firstName":"Cy","lastName":"Doe","groups":[]},
         {"id":"d","firstName":"Di","lastName":"Doe","groups":["mail"],"mailalias":["cy.doe@example.org"]}]"#;
     let p = problems(users, "[]", MINI);
@@ -408,15 +450,6 @@ fn taken_names_person_against_person_and_team() {
         ),
         "{p:?}"
     );
-    // the id of a person is taken as a local part
-    let users = r#"[{"id":"al","firstName":"Zoe","lastName":"Bee","groups":[]},
-        {"id":"b","firstName":"Al","lastName":"Bee","groups":["mail"],"mailalias":["al@example.org"]}]"#;
-    let p = problems(users, "[]", MINI);
-    assert!(
-        p.iter()
-            .any(|l| l.contains("al@example.org") && l.contains("user al")),
-        "{p:?}"
-    );
     // person against a team mailbox or alias
     let groups = r#"[{"name":"mailbox_t","mailbox":"al.bee@example.org"}]"#;
     let users = r#"[{"id":"a","firstName":"Al","lastName":"Bee","groups":["mail"]}]"#;
@@ -428,10 +461,10 @@ fn taken_names_person_against_person_and_team() {
         "{p:?}"
     );
     let groups =
-        r#"[{"name":"mailbox_t","mailbox":"t@example.org","mailalias":["a@example.org"]}]"#;
+        r#"[{"name":"mailbox_t","mailbox":"t@example.org","mailalias":["al.bee@example.org"]}]"#;
     assert!(!problems(users, groups, MINI).is_empty());
     // a person account name against a team account
-    let users = r#"[{"id":"sales","firstName":"Zoe","lastName":"Bee","groups":["mail"]}]"#;
+    let users = r#"[{"id":"sales","firstName":"Zoe","lastName":"","groups":["mail"]}]"#;
     let groups = r#"[{"name":"mailbox_sales","mailbox":"sales@example.org"}]"#;
     let p = problems(users, groups, MINI);
     assert!(
@@ -520,7 +553,8 @@ fn team_members_must_exist() {
 
 #[test]
 fn leave_alone_accounts_are_protected() {
-    let cfg = format!("{MINI}leave_alone=[\"Old@example.org\"]\n");
+    let cfg =
+        format!("{MINI}leave_alone=[\"Old@example.org\"]\n[people.old]\naccount_name=\"old\"\n");
     let users = r#"[{"id":"old","firstName":"Ol","lastName":"Dee","groups":["mail"]}]"#;
     let p = problems(users, "[]", &cfg);
     assert_eq!(
@@ -631,7 +665,7 @@ fn cli_check_and_render() {
     let f = files("cli");
     let o = f.cmd("check", &[]);
     assert_eq!(o.code, 0, "{}", o.out);
-    assert!(o.out.contains("ok: 4 user account(s), 2 group account(s)"));
+    assert!(o.out.contains("ok: 5 user account(s), 2 group account(s)"));
     let out = f.dir.join("plan");
     let out_s = out.display().to_string();
     let o = f.cmd("render", &["--out", &out_s]);
@@ -736,6 +770,7 @@ admin\t-\t-\t-\tadmin\treserved
 carmenb\tcarmen.barmettler\tcarmen.barmettler@corbet.ch\tcarmen.barmettler@corbet.ch\tcarmenb
 cornelc\t-\tcornelius@corbet.ch\tcornelius@corbet.ch\tcornelius\treserved
 foxgirl\t-\tfoxgirl@corbet.ch\tfoxgirl@corbet.ch\tfoxgirl\treserved
+hansm\thans-peter.mueller\thans-peter.mueller@corbet.ch\thans-peter.mueller@corbet.ch hans.mueller@corbet.ch peter.mueller@corbet.ch\thansm
 jonathans\t-\tjonathan.steffen@corbet.ch\tjonathan.steffen@corbet.ch\tjonathans\treserved
 lisah\tlisa.hoerle\tlisa-marie.hoerle@corbet.ch\tlisa-marie.hoerle@corbet.ch lisa.hoerle@corbet.ch marie.hoerle@corbet.ch\tlisah
 richc\trichc\tjulian@corbet.ch\tjulian@corbet.ch yves@corbet.ch richard@corbet.ch richc@corbet.ch\tjulian yves richard
@@ -751,9 +786,9 @@ fn cli_names() {
     let o = f.cmd("names", &["--json"]);
     assert_eq!(o.code, 0);
     let v: Value = serde_json::from_str(&o.out).unwrap();
-    assert_eq!(v.as_array().unwrap().len(), 8);
+    assert_eq!(v.as_array().unwrap().len(), 9);
     assert_eq!(
-        v[6],
+        v[7],
         json!({"id":"richc","account":"richc","mail":true,"main":"julian@corbet.ch",
         "addresses":["julian@corbet.ch","yves@corbet.ch","richard@corbet.ch","richc@corbet.ch"],
         "booking":["julian","yves","richard"]})
@@ -786,7 +821,7 @@ fn cli_claims_print() {
     assert_eq!(o.code, 0, "{}", o.err);
     assert_eq!(
         o.out,
-        "{\n  \"claim\": \"mailbox\",\n  \"users\": {\n    \"carmenb\": \"carmen.barmettler@corbet.ch\",\n    \"lisah\": \"lisa.hoerle@corbet.ch\",\n    \"richc\": \"richc@corbet.ch\",\n    \"testuser\": \"testuser@corbet.ch\"\n  }\n}\n"
+        "{\n  \"claim\": \"mailbox\",\n  \"users\": {\n    \"carmenb\": \"carmen.barmettler@corbet.ch\",\n    \"hansm\": \"hans-peter.mueller@corbet.ch\",\n    \"lisah\": \"lisa.hoerle@corbet.ch\",\n    \"richc\": \"richc@corbet.ch\",\n    \"testuser\": \"testuser@corbet.ch\"\n  }\n}\n"
     );
     let o = f.cmd("claims", &["--claim", "login"]);
     assert!(o.out.starts_with("{\n  \"claim\": \"login\""));
@@ -995,10 +1030,8 @@ fn cli_add_person_dry_run_and_summary() {
     );
     assert_eq!(o.code, 0, "{}{}", o.out, o.err);
     assert!(o.out.contains("id: doram\n"));
-    assert!(o.out.contains("account: doram@corbet.ch\n"));
-    assert!(o
-        .out
-        .contains("addresses: dora.meier@corbet.ch doram@corbet.ch\n"));
+    assert!(o.out.contains("account: dora.meier@corbet.ch\n"));
+    assert!(o.out.contains("addresses: dora.meier@corbet.ch\n"));
     assert!(o.out.contains("booking: doram\n"));
     assert!(o.out.contains("dry run"));
     assert_eq!(std::fs::read_to_string(&f.users).unwrap(), USERS);
@@ -1028,7 +1061,7 @@ fn cli_add_person_writes_one_line_and_nothing_else() {
     let mut rest = l.clone();
     rest.remove(at);
     assert_eq!(rest, orig);
-    decl_ok(&t, 9);
+    decl_ok(&t, 10);
     // start
     let o = add(
         &f,
@@ -1047,7 +1080,7 @@ fn cli_add_person_writes_one_line_and_nothing_else() {
     assert!(l2[1].contains("\"id\": \"aarona\"") && l2[1].ends_with("},"));
     assert!(l2[1].contains("\"groups\": []"));
     assert_eq!(l2[2], l[1]);
-    decl_ok(&t, 10);
+    decl_ok(&t, 11);
     // end: the old last line gets a comma, the new one has none
     let o = add(
         &f,
@@ -1071,7 +1104,7 @@ fn cli_add_person_writes_one_line_and_nothing_else() {
         l3[n - 3],
         format!("{},", l2[l2.len() - 2].trim_end_matches(','))
     );
-    decl_ok(&t, 11);
+    decl_ok(&t, 12);
     // a file without trailing newline damage: ends with "]\n" as before
     assert!(t.ends_with("]\n"));
 }
@@ -1300,4 +1333,54 @@ fn the_four_new_subcommands_have_help() {
         assert!(o.out.contains("Usage:"), "{c}");
     }
     let _ = Path::new("");
+}
+
+#[test]
+fn keep_catches_a_default_account_that_changes() {
+    let d = scratch("cli-keep-rename");
+    let put = |name: &str, users: &str, cfg: &str| -> String {
+        let dir = d.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (n, t) in [
+            ("users.json", users),
+            ("groups.json", "[]"),
+            ("cmlu.toml", cfg),
+        ] {
+            std::fs::write(dir.join(n), t).unwrap();
+        }
+        let p = |n: &str| dir.join(n).display().to_string();
+        let o = exec(&[
+            "render",
+            "--users",
+            &p("users.json"),
+            "--groups",
+            &p("groups.json"),
+            "--config",
+            &p("cmlu.toml"),
+            "--out",
+            &p("plan"),
+        ]);
+        assert_eq!(o.code, 0, "{}", o.err);
+        p("plan")
+    };
+    let user = |first: &str| {
+        format!(r#"[{{"id":"u","firstName":"{first}","lastName":"Lee","groups":["mail"]}}]"#)
+    };
+    let base = put("base", &user("Ann"), MINI);
+    // the first name changes: the default account would change, the old one is gone
+    let changed = put("changed", &user("Anna"), MINI);
+    let o = exec(&["keep", "--base-plan", &base, "--plan", &changed]);
+    assert_eq!(o.code, 1, "{}", o.out);
+    assert!(o
+        .out
+        .contains("address ann.lee@example.org of account ann.lee@example.org is gone"));
+    // pinning the old account name keeps everything
+    let pinned = put(
+        "pinned",
+        &user("Anna"),
+        &format!("{MINI}[people.u]\naccount_name=\"ann.lee\"\n"),
+    );
+    let o = exec(&["keep", "--base-plan", &base, "--plan", &pinned]);
+    assert_eq!(o.code, 0, "{}", o.out);
+    assert!(o.out.contains("1 added"), "{}", o.out);
 }

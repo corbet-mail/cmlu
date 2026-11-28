@@ -50,7 +50,7 @@ roles = { "@type" = "Default" }
 [overrides."bobby@example.org"]
 quotas = { maxAppPasswords = 20 }
 
-# An account that exists under another name than the id (the default name).
+# An account that exists under another name than the main address gives (the default name).
 # `<name>@<default_domain>` is an address of the person.
 [people.bob]
 account_name = "bobby"

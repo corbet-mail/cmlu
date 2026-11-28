@@ -5,9 +5,6 @@ mail_group = "mail"
 [names]
 bare_surnames = ["Corbet"]
 
-[people.carmenb]
-account_name = "carmen.barmettler"
-
 [people.lisah]
 account_name = "lisa.hoerle"
 

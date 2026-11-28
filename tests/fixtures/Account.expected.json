@@ -61,6 +61,41 @@
       },
       "timeZone": null
     },
+    "hans-peter.mueller|corbet.ch": {
+      "@type": "User",
+      "aliases": {
+        "0": {
+          "description": null,
+          "domainId": "<ref:Domain:corbet.ch>",
+          "enable": true,
+          "name": "hans.mueller"
+        },
+        "1": {
+          "description": null,
+          "domainId": "<ref:Domain:corbet.ch>",
+          "enable": true,
+          "name": "peter.mueller"
+        }
+      },
+      "description": "Hans-Peter Müller",
+      "domainId": "<ref:Domain:corbet.ch>",
+      "encryptionAtRest": {
+        "@type": "Disabled"
+      },
+      "externalId": null,
+      "locale": "en-US",
+      "memberGroupIds": {},
+      "memberTenantId": null,
+      "name": "hans-peter.mueller",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {},
+      "roles": {
+        "@type": "User"
+      },
+      "timeZone": null
+    },
     "lisa.hoerle|corbet.ch": {
       "@type": "User",
       "aliases": {
