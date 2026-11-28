@@ -15,6 +15,64 @@ cmlu never talks to a server and starts no process. Same input, same output:
 stable ordering, no timestamps, byte-identical to the form `cmlp normalize`
 writes.
 
+## Where the addresses come from
+
+Addresses of people are not stored. They are computed from the person's names
+by fixed rules (`src/names.rs`); only what cannot be computed is stored, in
+one list attribute. A person has `id`, `firstName`, `lastName`,
+`displayName`, `email` (a contact address, never a mailbox and never used as
+a mail address by cmlu), `groups`, and optionally the list attribute
+(`mailalias`, a JSON array of address strings).
+
+**Who gets an account.** Only a person who lists the mail group
+(`mail_group`, default `mail`). Everyone else gets none; their teams follow
+`members_without_mailbox`.
+
+**Names.** A name is folded to `[a-z0-9-]`: `ä ö ü ß` become `ae oe ue ss`,
+other Latin letters with diacritics map to their base letters (`é→e`,
+`ø→o`, `æ→ae`, `ł→l`, ...), apostrophes are dropped, hyphens are kept. Any
+other character (another script, punctuation) makes the name not computable.
+
+| Field | Rule | Example |
+|---|---|---|
+| `firstName` | split at whitespace; a token that ends with `.` or has one letter is an initial and gives nothing; a hyphenated token gives the whole name, then each part (one-letter parts skipped); duplicates removed | `Alice B. Rose` gives alice, rose; `Lena-Marie` gives lena-marie, lena, marie |
+| `lastName` | whitespace removed, hyphens kept; initials only counts as empty | `de la Cruz` gives delacruz; `Müller-Lüdenscheidt` gives mueller-luedenscheidt; `C.` is empty |
+
+**Computed addresses** (all in `default_domain`, in this order):
+
+| Surname | Addresses |
+|---|---|
+| in `[names] bare_surnames` | `<first>@` for every first name |
+| other, not empty | `<first>.<surname>@` for every first name |
+| empty, first names present | `<id>@` |
+| empty fields (a handle such as `fennec`) | `<id>@` |
+| first names empty (initials only, or surname only), or not computable | none; a problem for a person in the mail group ("no mail service until it is filled in"), silently nothing otherwise |
+
+Then the stored extras (the list attribute) in declared order. They must be in
+a configured domain, are not plus-forms, and must not repeat a computed
+address ("already computed, remove it from the list"). The main address is the
+first computed one, else the first extra, else the account's own address.
+
+**Account.** The account name is `[people.<id>] account_name` if pinned, else
+the person's `id`; its own address `<account>@<default_domain>` is one of the
+person's addresses. In the plan, a person's aliases are every address except
+that one, computed first, then extras. A team (group `<team_prefix>*` with the
+`mailbox` attribute) keeps the same list attribute for its aliases.
+
+**Booking names** (reported, not used in the plan): for a bare surname every
+first name, for everyone else the `id`.
+
+**Taken names.** Every person in the declaration takes its names, with or
+without an account (a person is never removed from the declaration, only
+stripped of groups): the id (as a local part), the account name, the computed
+addresses, the extras and the booking names. An address claimed by two owners
+(person, team) and a booking name claimed by two people are problems that
+name both.
+
+Retired: a person with a `mailbox` attribute, or anyone with numbered
+`mailalias1..N` attributes, is a problem; the config keys `alias_prefix` and
+`alias_count` are gone.
+
 ## Commands
 
 ### `cmlu render --users F --groups F --config F --out DIR`
@@ -30,34 +88,79 @@ Validates without writing. Exit code `0` valid (one `ok:` line), `1` problems
 error. It reports:
 
 * an address outside the configured domains, a malformed address, a catch-all
-  address (not supported),
-* an address claimed twice (mailbox or alias, person or group, case
-  insensitive),
+  address (not supported), a plus-form in the declaration,
+* an address claimed twice (person or team, case insensitive), a booking name
+  claimed twice,
+* an extra that is already computed, listed twice or the account's own address,
+* a list attribute that is not an array of non-empty strings,
+* a person with a `mailbox` attribute, numbered alias attributes,
+* a person in the mail group whose first name is missing or not computable,
 * an account name+domain claimed twice, or one that is on the leave-alone list,
-* alias attributes with a gap (`mailalias3` set, `mailalias2` empty), or
-  outside `1..alias_count`,
 * a person who is a member of a team group that is not declared,
-* with `members_without_mailbox = "fail"`, a team member without a mailbox.
+* with `members_without_mailbox = "fail"`, a team member outside the mail group,
+* an extra alias in the config that is not a plus-form of an address of its
+  account.
 
-* a plus-form address in the declaration, or an extra alias that is not a
-  plus-form of an address of its account.
-
-Notes that are not errors (a team member skipped for lack of a mailbox, a
+Notes that are not errors (a team member skipped for lack of an account, a
 team group without mailbox, a created account) are lines `note: ...` on
 standard output of `check` and standard error of `render`.
+
+### `cmlu names --users F --groups F --config F [--json]`
+
+One tab-separated line per person, sorted by id: id, account (`-` when the
+person has none), main address, all addresses (space separated), booking
+names, and the marker `reserved` for people outside the mail group (the
+addresses shown are then only reserved, not delivered). `--json` prints an
+array of objects (`id`, `account`, `mail`, `main`, `addresses`, `booking`).
+Problems go to standard error, exit code `1`.
+
+### `cmlu claims --users F --groups F --config F [--claim mailbox] [--check FILE]`
+
+Without `--check`, prints `{"claim": "<name>", "users": {"<id>": "<account>@<default domain>", ...}}`
+for every person with a mail account. With `--check FILE` (the same shape) it
+reports a person with an account and no entry, an entry of a person without an
+account (or not declared), and an entry that is none of the person's
+addresses. Exit code `1` on problems.
+
+### `cmlu keep --base-plan DIR_OR_FILE --plan DIR_OR_FILE [--release ADDRESS]...`
+
+Compares two rendered `Account.json` files (or the directories holding them).
+Every address of the base plan (an account's `name@domain` and each alias,
+domain from its `<ref:Domain:x>`) must be on the same account in the new
+plan, and every base account must still exist, unless the address is released.
+One line per vanished or moved address (`address A of account X is gone`,
+`... moved to account Y`), exit code `1`; otherwise one `ok:` line with the
+counts of addresses kept, added and released. New addresses are fine.
+
+### `cmlu add-person --users F --groups F --config F --first NAMES [--last NAME] [--id ID] [--display TEXT] [--email ADDRESS] [--group G]... [--dry-run]`
+
+Adds a person to `users.json`. The id is `--id` (`^[a-z][a-z0-9]*$`, not an
+existing id or account name), else the first of this ladder that is free,
+with B the first first name up to its first hyphen, P the first letter of the
+next first-name part (second part of a hyphenated name, else the second
+token), L the surname (letters only): `B+L[0]`, `B+P+L[0]`, then `B+[P]+L[0..k]`
+for k = 2.., then `B+L[0]+n` for n = 2.. A person without surname needs `--id`.
+The display name defaults to first names and surname; the contact `email`
+defaults to the main computed address when the person is in the mail group,
+else `--email` is required. Every `--group` must exist. The whole declaration
+is checked with the new person; on a problem nothing changes (exit `1`). The
+file is not re-serialized: one line is inserted in the file's own style (one
+person per line, non-ASCII as `\uXXXX`, sorted by id), the neighbouring comma
+is fixed, every other byte stays, and the result is written atomically.
+
+Exit codes of all commands: `0` fine, `1` problems, `2` error.
 
 ## Mapping
 
 | Declaration | Plan (`Account.json`, key `name\|domain`) |
 |---|---|
-| person with `mailbox` | `User` account, `name` = local part of the mailbox, domain = domain of the mailbox: the primary address IS the mailbox, no id-named address exists. `[people.<id>] account_name` keeps an account that already exists under another name; then `<name>@<domain>` is an address too (a note says so) and the mailbox becomes alias 0 |
-| `mailalias1..N` | the user's `aliases` (`0`, `1`, ...); each alias has its own `domainId` |
+| person in the mail group | `User` account, `name` = pinned `account_name` or the id, domain = `default_domain`; the other addresses are its `aliases` (`0`, `1`, ...), each with its own `domainId` |
 | `accounts."name@domain".extra_aliases` | server-only plus-form aliases, appended after the declared ones, never replacing them |
 | `displayName` | `description` (`user_description = "none"` turns it off) |
 | group `<team_prefix>x` with `mailbox` | `Group` account, `name` = local part of the mailbox, domain = its domain |
-| the group's `mailalias1..N` | the group's `aliases`; the mailbox is the name, not an alias |
+| the group's list attribute | the group's `aliases`; the mailbox is the name, not an alias |
 | the person's `groups` entries that are teams | `memberGroupIds` on the person's account (`{"<ref:Account:support\|example.org>": true}`), always present on users so a removal propagates |
-| person without mailbox, member of a team | per `members_without_mailbox`: `skip` (default: no account, no address; `check` prints a note), `fail`, or `create` (account named after the id in `default_domain`: `<id>@<default_domain>` becomes a deliverable address, a note says so) |
+| person outside the mail group, member of a team | per `members_without_mailbox`: `skip` (default: no account, no address; `check` prints a note), `fail`, or `create` (an account like a mail person's) |
 
 Everything else in an account (`locale`, `roles`, `quotas`, ...) comes from
 built-in defaults, then `[defaults.user]` / `[defaults.group]`, then
@@ -71,13 +174,15 @@ built-in defaults, then `[defaults.user]` / `[defaults.group]`, then
 |---|---|
 | `domains` | the mail domains (required) |
 | `domain_ref` | how a domain is referenced in the plan; default `<ref:Domain:{domain}>` |
-| `default_domain` | domain for members without a mailbox |
+| `default_domain` | domain of computed addresses and account names; one of `domains` (optional with a single domain) |
+| `mail_group` | only a person who lists this group gets an account; default `mail` |
+| `names.bare_surnames` | surnames (compared normalized) whose people get addresses from the first name alone; default none |
 | `members_without_mailbox` | `skip` (default), `fail`, `create` |
-| `people.<id>.account_name` | legacy account name for a person |
+| `people.<id>.account_name` | pinned account name of a person (default: the id) |
 | `accounts."name@domain".extra_aliases` | server-only plus-form aliases (base must be an address of the account) |
 | `user_description` | `display-name` (default) or `none` |
 | `team_prefix` | default `mailbox_` |
-| `attributes.mailbox`, `.alias_prefix`, `.alias_count` | defaults `mailbox`, `mailalias`, `12` |
+| `attributes.mailbox`, `attributes.alias` | team mailbox attribute and the list attribute; defaults `mailbox`, `mailalias` |
 | `defaults.user`, `defaults.group` | top-level account fields replacing the built-ins |
 | `overrides."name@domain"` | per-account fields (facts only the server knows) |
 | `leave_alone` | accounts (`name@domain`) that exist on the server but not in the declaration; never generated, and a declared account that would take their place is an error |
@@ -96,7 +201,7 @@ built-in defaults, then `[defaults.user]` / `[defaults.group]`, then
 
 ```
 cargo build --release
-cargo fmt --check && cargo clippy -- -D warnings && cargo test
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 nix build .#default      # runs the tests in the sandbox
 ```
 
