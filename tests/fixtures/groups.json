@@ -1,7 +1,7 @@
 [
+  {"name": "lldap_admin"},
+  {"name": "mail"},
   {"name": "staff"},
-  {"name": "mailbox_support", "mailbox": "support@example.org", "mailalias1": "help@example.org"},
-  {"name": "mailbox_sales", "mailbox": "sales@example.net"},
-  {"name": "mailbox_ops"},
-  {"name": "commons", "gidnumber": "100", "mailbox": "commons@example.org"}
+  {"name": "mailbox_sales", "mailbox": "sales@example.org", "mailalias": ["info@example.org"]},
+  {"name": "mailbox_ops", "mailbox": "ops@example.org"}
 ]

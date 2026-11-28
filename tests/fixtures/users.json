@@ -1,11 +1,10 @@
 [
-  {"id": "alice", "displayName": "Alice Example", "firstName": "Alice", "lastName": "Example",
-   "groups": ["staff", "mailbox_support", "mailbox_sales"],
-   "mailbox": "Alice@example.org", "mailalias1": "a.example@example.org", "mailalias2": "alice@example.net", "uidnumber": "1000"},
-  {"id": "bob", "displayName": "Bob Sample", "firstName": "Bob", "lastName": "Sample",
-   "groups": ["staff", "mailbox_support", "mailbox_ops"], "mailbox": "bob@example.net"},
-  {"id": "carol", "displayName": "Carol Test", "firstName": "Carol", "lastName": "Test",
-   "groups": ["mailbox_sales"]},
-  {"id": "dave", "displayName": "", "firstName": "", "lastName": "", "groups": ["staff"],
-   "mailalias1": "ignored@example.org"}
+  {"id": "admin", "email": "admin@contact.example", "displayName": "Admin", "firstName": "J.", "lastName": "C.", "groups": ["lldap_admin"]},
+  {"id": "carole", "email": "carol@contact.example", "displayName": "Carol Example", "firstName": "Carol", "lastName": "Example", "groups": ["mail", "mailbox_sales", "mailbox_ops"]},
+  {"id": "cyrils", "email": "cyril@contact.example", "displayName": "Cyril Sample", "firstName": "Cyril", "lastName": "Sample", "groups": ["staff"]},
+  {"id": "fennec", "email": "moon@contact.example", "displayName": "", "firstName": "", "lastName": "", "groups": []},
+  {"id": "jonass", "email": "jonas@contact.example", "displayName": "Jonas Stone", "firstName": "Jonas", "lastName": "Stone", "groups": ["staff"]},
+  {"id": "lenah", "email": "lena@contact.example", "displayName": "Lena-Marie H\u00f6fli", "firstName": "Lena-Marie", "lastName": "H\u00f6fli", "groups": ["mail"]},
+  {"id": "noras", "email": "alice@contact.example", "displayName": "Alice Sample", "firstName": "Alice Beth Rose", "lastName": "Sample", "groups": ["lldap_admin", "mail", "staff"]},
+  {"id": "testuser", "email": "test@contact.example", "displayName": "Test User", "firstName": "Test", "lastName": "User", "groups": ["mail"], "mailalias": ["test@example.org"], "uidnumber": "1000"}
 ]

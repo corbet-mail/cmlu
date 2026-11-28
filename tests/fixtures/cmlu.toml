@@ -1,0 +1,21 @@
+domains = ["example.org"]
+default_domain = "example.org"
+mail_group = "mail"
+
+[names]
+bare_surnames = ["Sample"]
+
+[people.carole]
+account_name = "carol.example"
+
+[people.lenah]
+account_name = "lena.hoefli"
+
+[people.noras]
+account_name = "noras"
+
+[people.testuser]
+account_name = "testuser"
+
+[accounts."sales@example.org"]
+extra_aliases = ["sales+app@example.org"]

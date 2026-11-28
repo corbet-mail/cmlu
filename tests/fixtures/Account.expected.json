@@ -5,82 +5,24 @@
     "domainId"
   ],
   "items": {
-    "alice|example.org": {
-      "@type": "User",
+    "sales|example.org": {
+      "@type": "Group",
       "aliases": {
         "0": {
           "description": null,
           "domainId": "<ref:Domain:example.org>",
           "enable": true,
-          "name": "a.example"
+          "name": "info"
         },
         "1": {
           "description": null,
-          "domainId": "<ref:Domain:example.net>",
+          "domainId": "<ref:Domain:example.org>",
           "enable": true,
-          "name": "alice"
+          "name": "sales+app"
         }
       },
-      "description": "Alice Example",
-      "domainId": "<ref:Domain:example.org>",
-      "encryptionAtRest": {
-        "@type": "Disabled"
-      },
-      "externalId": null,
-      "locale": "en-US",
-      "memberGroupIds": {
-        "<ref:Account:sales|example.net>": true,
-        "<ref:Account:support|example.org>": true
-      },
-      "memberTenantId": null,
-      "name": "alice",
-      "permissions": {
-        "@type": "Inherit"
-      },
-      "quotas": {},
-      "roles": {
-        "@type": "User"
-      },
-      "timeZone": null
-    },
-    "bobby|example.net": {
-      "@type": "User",
-      "aliases": {
-        "0": {
-          "description": null,
-          "domainId": "<ref:Domain:example.net>",
-          "enable": true,
-          "name": "bob"
-        }
-      },
-      "description": "Bob Sample",
-      "domainId": "<ref:Domain:example.net>",
-      "encryptionAtRest": {
-        "@type": "Disabled"
-      },
-      "externalId": null,
-      "locale": "en-US",
-      "memberGroupIds": {
-        "<ref:Account:support|example.org>": true
-      },
-      "memberTenantId": null,
-      "name": "bobby",
-      "permissions": {
-        "@type": "Inherit"
-      },
-      "quotas": {
-        "maxAppPasswords": 20
-      },
-      "roles": {
-        "@type": "User"
-      },
-      "timeZone": null
-    },
-    "sales|example.net": {
-      "@type": "Group",
-      "aliases": {},
       "description": null,
-      "domainId": "<ref:Domain:example.net>",
+      "domainId": "<ref:Domain:example.org>",
       "externalId": null,
       "locale": "en-US",
       "memberTenantId": null,
@@ -94,40 +36,157 @@
       },
       "timeZone": null
     },
-    "support|example.org": {
-      "@type": "Group",
+    "carol.example|example.org": {
+      "@type": "User",
+      "aliases": {},
+      "description": "Carol Example",
+      "domainId": "<ref:Domain:example.org>",
+      "encryptionAtRest": {
+        "@type": "Disabled"
+      },
+      "externalId": null,
+      "locale": "en-US",
+      "memberGroupIds": {
+        "<ref:Account:sales|example.org>": true,
+        "<ref:Account:ops|example.org>": true
+      },
+      "memberTenantId": null,
+      "name": "carol.example",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {},
+      "roles": {
+        "@type": "User"
+      },
+      "timeZone": null
+    },
+    "lena.hoefli|example.org": {
+      "@type": "User",
       "aliases": {
         "0": {
           "description": null,
           "domainId": "<ref:Domain:example.org>",
           "enable": true,
-          "name": "help"
+          "name": "lena-marie.hoefli"
         },
         "1": {
           "description": null,
           "domainId": "<ref:Domain:example.org>",
           "enable": true,
-          "name": "support+app1"
-        },
-        "2": {
-          "description": null,
-          "domainId": "<ref:Domain:example.org>",
-          "enable": true,
-          "name": "help+app2"
+          "name": "marie.hoefli"
         }
       },
+      "description": "Lena-Marie Höfli",
+      "domainId": "<ref:Domain:example.org>",
+      "encryptionAtRest": {
+        "@type": "Disabled"
+      },
+      "externalId": null,
+      "locale": "en-US",
+      "memberGroupIds": {},
+      "memberTenantId": null,
+      "name": "lena.hoefli",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {},
+      "roles": {
+        "@type": "User"
+      },
+      "timeZone": null
+    },
+    "ops|example.org": {
+      "@type": "Group",
+      "aliases": {},
       "description": null,
       "domainId": "<ref:Domain:example.org>",
       "externalId": null,
       "locale": "en-US",
       "memberTenantId": null,
-      "name": "support",
+      "name": "ops",
       "permissions": {
         "@type": "Inherit"
       },
       "quotas": {},
       "roles": {
         "@type": "Default"
+      },
+      "timeZone": null
+    },
+    "noras|example.org": {
+      "@type": "User",
+      "aliases": {
+        "0": {
+          "description": null,
+          "domainId": "<ref:Domain:example.org>",
+          "enable": true,
+          "name": "alice"
+        },
+        "1": {
+          "description": null,
+          "domainId": "<ref:Domain:example.org>",
+          "enable": true,
+          "name": "beth"
+        },
+        "2": {
+          "description": null,
+          "domainId": "<ref:Domain:example.org>",
+          "enable": true,
+          "name": "rose"
+        }
+      },
+      "description": "Alice Sample",
+      "domainId": "<ref:Domain:example.org>",
+      "encryptionAtRest": {
+        "@type": "Disabled"
+      },
+      "externalId": null,
+      "locale": "en-US",
+      "memberGroupIds": {},
+      "memberTenantId": null,
+      "name": "noras",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {},
+      "roles": {
+        "@type": "User"
+      },
+      "timeZone": null
+    },
+    "testuser|example.org": {
+      "@type": "User",
+      "aliases": {
+        "0": {
+          "description": null,
+          "domainId": "<ref:Domain:example.org>",
+          "enable": true,
+          "name": "test.user"
+        },
+        "1": {
+          "description": null,
+          "domainId": "<ref:Domain:example.org>",
+          "enable": true,
+          "name": "test"
+        }
+      },
+      "description": "Test User",
+      "domainId": "<ref:Domain:example.org>",
+      "encryptionAtRest": {
+        "@type": "Disabled"
+      },
+      "externalId": null,
+      "locale": "en-US",
+      "memberGroupIds": {},
+      "memberTenantId": null,
+      "name": "testuser",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {},
+      "roles": {
+        "@type": "User"
       },
       "timeZone": null
     }
