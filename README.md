@@ -53,19 +53,28 @@ a configured domain, are not plus-forms, and must not repeat a computed
 address ("already computed, remove it from the list"). The main address is the
 first computed one, else the first extra, else the account's own address.
 
-**Account.** The account name is `[people.<id>] account_name` if pinned, else
-the person's `id`; its own address `<account>@<default_domain>` is one of the
-person's addresses. In the plan, a person's aliases are every address except
-that one, computed first, then extras. A team (group `<team_prefix>*` with the
-`mailbox` attribute) keeps the same list attribute for its aliases.
+**Account.** The user name and the mail account are two different things.
+The user name is the LLDAP `id` (`richc`, `lisah`). The mail account is named
+after the person's main address: the local part of the first computed address
+(else of the first extra in the default domain, else the `id`, as for a handle
+such as `foxgirl`). The name is assigned when the person is created. A plan
+never renames an account, so when the names of a person change later, pin the
+old account name in `[people.<id>] account_name`, which always wins (`cmlu keep`
+reports an account that would vanish). The account's own address
+`<account>@<default_domain>` is one of the person's addresses; `<id>@` is not,
+unless it is the account's own address or a computed or stored one. In the
+plan, a person's aliases are every address except the account's own, computed
+first, then extras (with the default, the main address is the account, so it
+is no alias). A team (group `<team_prefix>*` with the `mailbox` attribute)
+keeps the same list attribute for its aliases.
 
 **Booking names** (reported, not used in the plan): for a bare surname every
 first name, for everyone else the `id`.
 
 **Taken names.** Every person in the declaration takes its names, with or
 without an account (a person is never removed from the declaration, only
-stripped of groups): the id (as a local part), the account name, the computed
-addresses, the extras and the booking names. An address claimed by two owners
+stripped of groups): the computed addresses, the extras, the account address (when there is an
+account or a pin) and the booking names. The id alone reserves nothing. An address claimed by two owners
 (person, team) and a booking name claimed by two people are problems that
 name both.
 
@@ -154,7 +163,7 @@ Exit codes of all commands: `0` fine, `1` problems, `2` error.
 
 | Declaration | Plan (`Account.json`, key `name\|domain`) |
 |---|---|
-| person in the mail group | `User` account, `name` = pinned `account_name` or the id, domain = `default_domain`; the other addresses are its `aliases` (`0`, `1`, ...), each with its own `domainId` |
+| person in the mail group | `User` account, `name` = pinned `account_name`, else the local part of the main address, domain = `default_domain`; the other addresses are its `aliases` (`0`, `1`, ...), each with its own `domainId` |
 | `accounts."name@domain".extra_aliases` | server-only plus-form aliases, appended after the declared ones, never replacing them |
 | `displayName` | `description` (`user_description = "none"` turns it off) |
 | group `<team_prefix>x` with `mailbox` | `Group` account, `name` = local part of the mailbox, domain = its domain |
@@ -178,7 +187,7 @@ built-in defaults, then `[defaults.user]` / `[defaults.group]`, then
 | `mail_group` | only a person who lists this group gets an account; default `mail` |
 | `names.bare_surnames` | surnames (compared normalized) whose people get addresses from the first name alone; default none |
 | `members_without_mailbox` | `skip` (default), `fail`, `create` |
-| `people.<id>.account_name` | pinned account name of a person (default: the id) |
+| `people.<id>.account_name` | pinned account name of a person (default: the local part of the main address) |
 | `accounts."name@domain".extra_aliases` | server-only plus-form aliases (base must be an address of the account) |
 | `user_description` | `display-name` (default) or `none` |
 | `team_prefix` | default `mailbox_` |
