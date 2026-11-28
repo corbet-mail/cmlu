@@ -121,6 +121,8 @@ fn has_alnum(s: &str) -> bool {
 pub fn first_names(first: &str) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = Vec::new();
     let add = |s: String, out: &mut Vec<String>| {
+        // a stray hyphen at either end ("Anna-") is not part of the name
+        let s = s.trim_matches('-').to_string();
         if has_alnum(&s) && !out.contains(&s) {
             out.push(s);
         }
@@ -150,6 +152,7 @@ pub fn surname(last: &str) -> Result<String, String> {
         return Ok(String::new());
     }
     let s = slug(&toks.concat())?;
+    let s = s.trim_matches('-').to_string();
     Ok(if has_alnum(&s) { s } else { String::new() })
 }
 
@@ -322,6 +325,13 @@ mod tests {
         assert_eq!(slug("D´Arc").unwrap(), "darc");
         assert_eq!(slug("Lisa-Marie").unwrap(), "lisa-marie");
         assert_eq!(slug("R2D2").unwrap(), "r2d2");
+    }
+
+    #[test]
+    fn stray_hyphens_are_not_part_of_a_name() {
+        assert_eq!(first_names("Anna- -Lena").unwrap(), s(&["anna", "lena"]));
+        assert_eq!(surname("Meier-").unwrap(), "meier");
+        assert_eq!(surname("-").unwrap(), "");
     }
 
     #[test]
