@@ -5,17 +5,23 @@
 //!
 //! Rules (each one is checked against a real server snapshot, see README):
 //!
-//! * a person with a mailbox gets a `User` account named after the person's
-//!   id, in the domain of the mailbox; the mailbox and the aliases become the
-//!   account's alias list (mailbox first, then alias 1..N in order),
+//! * a person who lists the mail group gets a `User` account named after the
+//!   person's id (or the pinned `account_name`), in the default domain; the
+//!   addresses of the person are computed from the names (see `names`), the
+//!   stored extras follow; every address except the account's own becomes an
+//!   alias,
 //! * a team group (`team_prefix` + a mailbox attribute) gets a `Group`
 //!   account named after the local part of its mailbox, in its domain; only
 //!   the declared aliases are aliases (the mailbox is the name),
 //! * a person's team memberships become `memberGroupIds` on the person's
-//!   account (always present on users, so removals propagate).
+//!   account (always present on users, so removals propagate),
+//! * every person in the declaration, with or without an account, takes its
+//!   names: id, account name, computed and stored addresses, booking names.
+//!   Two owners of one name are a problem.
 
 use crate::config::{Config, MembersWithoutMailbox};
 use crate::decl::{Attrs, Group, Person};
+use crate::names;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,6 +37,29 @@ pub struct Output {
     pub notes: Vec<String>,
     pub users: usize,
     pub groups: usize,
+    /// Every declared person (with or without an account), sorted by id.
+    pub people: Vec<PersonInfo>,
+}
+
+/// What follows from the declaration for one person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonInfo {
+    pub id: String,
+    /// The account name (pinned or the id), whether or not an account exists.
+    pub account: String,
+    /// `<account>@<default domain>`, lowercase.
+    pub account_addr: String,
+    /// The person gets an account (mail group, or created for a team member).
+    pub mail: bool,
+    /// The computed addresses, in order.
+    pub computed: Vec<String>,
+    /// The stored extras, lowercase, in declared order.
+    pub extras: Vec<String>,
+    /// Computed, then extras, then the account address when not yet listed.
+    pub addresses: Vec<String>,
+    /// The first computed address, else the first extra, else the account address.
+    pub main: String,
+    pub booking: Vec<String>,
 }
 
 /// A lowercase `local@domain` address split into its parts.
@@ -58,6 +87,112 @@ fn parse_addr(raw: &str, cfg: &Config, at: &str, plus: bool) -> Result<Addr, Str
         return Err(format!("{at}: {raw:?} is not in a configured domain"));
     }
     Ok((local.to_string(), domain.to_string()))
+}
+
+fn numbered_problem(label: &str, alias: &str, keys: &[String]) -> String {
+    format!(
+        "{label}: numbered alias attributes are no longer read; use the list `{alias}` (found {})",
+        keys.join(", ")
+    )
+}
+
+/// Compute everything that follows from the names of one person. Problems
+/// (named after the person) are appended to `problems`.
+pub fn person_info(p: &Person, cfg: &Config, mail: bool, problems: &mut Vec<String>) -> PersonInfo {
+    let label = p.label();
+    let dd = cfg.domain();
+    let bare = &cfg.names.bare_surnames;
+    let account = cfg
+        .people
+        .get(&p.id)
+        .and_then(|c| c.account_name.clone())
+        .unwrap_or_else(|| p.id.clone());
+    let account_addr = format!("{account}@{dd}").to_ascii_lowercase();
+
+    if p.has_value(&cfg.attributes.mailbox) {
+        problems.push(format!(
+            "{label}: people no longer store `{}`; addresses are computed from the names",
+            cfg.attributes.mailbox
+        ));
+    }
+    let numbered = p.numbered_keys(&cfg.attributes.alias);
+    if !numbered.is_empty() {
+        problems.push(numbered_problem(&label, &cfg.attributes.alias, &numbered));
+    }
+
+    let in_mail_group = p.groups.contains(&cfg.mail_group);
+    let computed: Vec<String> = match names::computed_locals(
+        &p.id,
+        &p.first_name,
+        &p.last_name,
+        bare,
+    ) {
+        Ok(v) => v.into_iter().map(|l| format!("{l}@{dd}")).collect(),
+        Err(why) => {
+            if in_mail_group {
+                let detail = if why.contains("not computable") {
+                    format!(" ({why})")
+                } else {
+                    String::new()
+                };
+                problems.push(format!(
+                        "{label}: first name missing or not computable: no mail service until it is filled in{detail}"
+                    ));
+            }
+            Vec::new()
+        }
+    };
+
+    let mut extras: Vec<String> = Vec::new();
+    match p.list(&cfg.attributes.alias) {
+        Err(m) => problems.push(m),
+        Ok(raws) => {
+            for (i, raw) in raws.iter().enumerate() {
+                let at = format!("{label} {} {}", cfg.attributes.alias, i + 1);
+                let a = match parse_addr(raw, cfg, &at, false) {
+                    Ok(a) => format!("{}@{}", a.0, a.1),
+                    Err(m) => {
+                        problems.push(m);
+                        continue;
+                    }
+                };
+                if computed.contains(&a) {
+                    problems.push(format!(
+                        "{at}: {a} is already computed, remove it from the list"
+                    ));
+                } else if a == account_addr {
+                    problems.push(format!(
+                        "{at}: {a} is the account's own address, remove it from the list"
+                    ));
+                } else if extras.contains(&a) {
+                    problems.push(format!("{at}: {a} is listed twice"));
+                } else {
+                    extras.push(a);
+                }
+            }
+        }
+    }
+
+    let mut addresses: Vec<String> = computed.iter().chain(extras.iter()).cloned().collect();
+    if !addresses.contains(&account_addr) {
+        addresses.push(account_addr.clone());
+    }
+    let main = computed
+        .first()
+        .or(extras.first())
+        .cloned()
+        .unwrap_or_else(|| account_addr.clone());
+    PersonInfo {
+        id: p.id.clone(),
+        account,
+        account_addr,
+        mail,
+        computed,
+        extras,
+        addresses,
+        main,
+        booking: names::booking_names(&p.id, &p.first_name, &p.last_name, bare),
+    }
 }
 
 struct Ctx<'a> {
@@ -107,11 +242,15 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// Mailbox and aliases of one entry; problems are recorded.
-    fn addresses<E: Attrs>(&mut self, e: &E) -> (Option<Addr>, Vec<Addr>) {
+    /// Mailbox and aliases of a group; problems are recorded.
+    fn team_addresses(&mut self, g: &Group) -> (Option<Addr>, Vec<Addr>) {
         let cfg = self.cfg;
-        let label = e.label();
-        let mailbox = match e.attr(&cfg.attributes.mailbox) {
+        let label = g.label();
+        let numbered = g.numbered_keys(&cfg.attributes.alias);
+        if !numbered.is_empty() {
+            self.problem(numbered_problem(&label, &cfg.attributes.alias, &numbered));
+        }
+        let mailbox = match g.attr(&cfg.attributes.mailbox) {
             Err(m) => {
                 self.problem(m);
                 None
@@ -128,40 +267,27 @@ impl<'a> Ctx<'a> {
                 }
             }
         };
-        let prefix = &cfg.attributes.alias_prefix;
-        let count = cfg.attributes.alias_count;
+        let raws = match g.list(&cfg.attributes.alias) {
+            Ok(v) => v,
+            Err(m) => {
+                self.problem(m);
+                Vec::new()
+            }
+        };
         if mailbox.is_none() {
-            if !e.numbered(prefix).is_empty() {
+            if !raws.is_empty() {
                 self.out.notes.push(format!(
                     "{label} has aliases but no mailbox; they are ignored"
                 ));
             }
             return (None, Vec::new());
         }
-        let nums = e.numbered(prefix);
-        for n in nums.iter().filter(|n| **n == 0 || **n > count) {
-            self.problem(format!(
-                "{label}: attribute {prefix}{n} is outside {prefix}1..{prefix}{count}"
-            ));
-        }
-        let top = nums
-            .iter()
-            .copied()
-            .filter(|n| *n <= count)
-            .max()
-            .unwrap_or(0);
         let mut aliases = Vec::new();
-        for n in 1..=top {
-            let key = format!("{prefix}{n}");
-            match e.attr(&key) {
+        for (i, raw) in raws.iter().enumerate() {
+            let at = format!("{label} {} {}", cfg.attributes.alias, i + 1);
+            match parse_addr(raw, cfg, &at, false) {
+                Ok(a) => aliases.push(a),
                 Err(m) => self.problem(m),
-                Ok(None) => self.problem(format!(
-                    "{label}: {key} is empty or missing but {prefix}{top} is set"
-                )),
-                Ok(Some(raw)) => match parse_addr(raw, cfg, &format!("{label} {key}"), false) {
-                    Ok(a) => aliases.push(a),
-                    Err(m) => self.problem(m),
-                },
             }
         }
         (mailbox, aliases)
@@ -316,7 +442,7 @@ pub fn build(people: &[Person], groups: &[Group], cfg: &Config) -> Output {
     for g in groups {
         group_names.insert(&g.name);
         let is_team = g.name.starts_with(&cfg.team_prefix);
-        let (mailbox, aliases) = cx.addresses(g);
+        let (mailbox, aliases) = cx.team_addresses(g);
         match (is_team, mailbox) {
             (true, Some(mb)) => {
                 let owner = g.label();
@@ -349,9 +475,10 @@ pub fn build(people: &[Person], groups: &[Group], cfg: &Config) -> Output {
         }
     }
 
+    let mut booking: BTreeMap<String, String> = BTreeMap::new();
     for p in people {
         let label = p.label();
-        // Memberships first, so that a problem is reported even without a mailbox.
+        // Memberships first, so that a problem is reported even without an account.
         let mut member_of: BTreeSet<String> = BTreeSet::new();
         for g in p.groups.iter().filter(|g| g.starts_with(&cfg.team_prefix)) {
             if !group_names.contains(g.as_str()) {
@@ -360,81 +487,102 @@ pub fn build(people: &[Person], groups: &[Group], cfg: &Config) -> Output {
                 member_of.insert(t.clone());
             }
         }
-        let (mailbox, aliases) = cx.addresses(p);
-        let (domain, mailbox) = match mailbox {
-            Some(mb) => (mb.1.clone(), Some(mb)),
-            None if member_of.is_empty() => continue,
-            None => match cfg.members_without_mailbox {
-                MembersWithoutMailbox::Skip => {
-                    cx.out.notes.push(format!(
-                        "{label} has no mailbox and is in a team: no account, no address, membership not mirrored"
-                    ));
-                    continue;
-                }
-                MembersWithoutMailbox::Fail => {
-                    cx.problem(format!("{label}: member of a team but has no mailbox"));
-                    continue;
-                }
+        let in_mail_group = p.groups.contains(&cfg.mail_group);
+        let mut mail = in_mail_group;
+        let mut created = false;
+        if !in_mail_group && !member_of.is_empty() {
+            match cfg.members_without_mailbox {
+                MembersWithoutMailbox::Skip => cx.out.notes.push(format!(
+                    "{label} is not in the mail group {}, but in a team: no account, no address, membership not mirrored",
+                    cfg.mail_group
+                )),
+                MembersWithoutMailbox::Fail => cx.problem(format!(
+                    "{label}: member of a team but not in the mail group {}",
+                    cfg.mail_group
+                )),
                 MembersWithoutMailbox::Create => {
-                    let d = cfg.default_domain.clone().unwrap_or_default();
-                    cx.out.notes.push(format!(
-                        "{label} has no mailbox; account created, so {}@{} is a deliverable address",
-                        p.id, d
-                    ));
-                    (d, None)
+                    mail = true;
+                    created = true;
                 }
-            },
-        };
-        if let Some(mb) = &mailbox {
-            cx.claim_addr(mb, &format!("{label} mailbox"));
-        }
-        for (i, a) in aliases.iter().enumerate() {
-            cx.claim_addr(a, &format!("{label} alias {}", i + 1));
-        }
-        let name = match (
-            &cfg.people.get(&p.id).and_then(|c| c.account_name.clone()),
-            &mailbox,
-        ) {
-            (Some(n), _) => n.clone(),
-            (None, Some(mb)) => mb.0.clone(),
-            (None, None) => p.id.clone(),
-        };
-        // The account name is an address too; it is the mailbox unless a
-        // legacy name or a mailbox-less account makes it a separate one.
-        let name_is_mailbox = mailbox.as_ref().is_some_and(|mb| mb.0 == name);
-        if !name_is_mailbox {
-            let a = (name.to_ascii_lowercase(), domain.clone());
-            cx.claim_addr(&a, &format!("{label} account name"));
-            if mailbox.is_some() {
-                cx.out.notes.push(format!(
-                    "{label}: account name {name} differs from the mailbox, so {name}@{domain} is a deliverable address"
-                ));
             }
         }
-        cx.claim_account(&name, &domain, &label);
-        let mut own: Vec<String> = Vec::new();
-        let mut obj = cx.base(true);
-        obj.insert("@type".into(), json!("User"));
-        let first = if name_is_mailbox {
-            None
-        } else {
-            mailbox.as_ref()
-        };
-        obj.insert("aliases".into(), cx.alias_map(first, &aliases));
-        own.push(format!("{name}@{domain}").to_ascii_lowercase());
-        own.extend(first.iter().map(|a| format!("{}@{}", a.0, a.1)));
-        own.extend(aliases.iter().map(|a| format!("{}@{}", a.0, a.1)));
-        cx.own
-            .insert(format!("{name}@{domain}").to_ascii_lowercase(), own);
-        if let (crate::config::Description::DisplayName, Some(d)) =
-            (cfg.user_description, &p.display_name)
-        {
-            obj.insert("description".into(), json!(d));
+        let mut problems = Vec::new();
+        let info = person_info(p, cfg, mail, &mut problems);
+        for pr in problems {
+            cx.problem(pr);
         }
-        let ids: Map<String, Value> = member_of.iter().map(|k| (k.clone(), json!(true))).collect();
-        obj.insert("memberGroupIds".into(), Value::Object(ids));
-        cx.insert(&name, &domain, obj);
-        cx.out.users += 1;
+        if created {
+            cx.out.notes.push(format!(
+                "{label} is not in the mail group {}; account created, so {} is a deliverable address",
+                cfg.mail_group, info.account_addr
+            ));
+        }
+
+        // Every person takes its names, whether or not an account exists.
+        let mut mine: Vec<(String, String)> = Vec::new();
+        let mut take = |a: &str, role: String| {
+            if !mine.iter().any(|(x, _)| x == a) {
+                mine.push((a.to_string(), role));
+            }
+        };
+        take(&info.account_addr, format!("{label} account name"));
+        for a in &info.computed {
+            take(a, format!("{label} computed address"));
+        }
+        for (i, a) in info.extras.iter().enumerate() {
+            take(a, format!("{label} alias {}", i + 1));
+        }
+        take(
+            &format!("{}@{}", p.id, cfg.domain()).to_ascii_lowercase(),
+            format!("{label} id"),
+        );
+        for (a, role) in mine {
+            if let Some((l, d)) = a.split_once('@') {
+                cx.claim_addr(&(l.to_string(), d.to_string()), &role);
+            }
+        }
+        for b in &info.booking {
+            match booking.get(b) {
+                Some(first) => {
+                    let msg =
+                        format!("booking name {b} is claimed twice: by {first} and by {label}");
+                    cx.problem(msg);
+                }
+                None => {
+                    booking.insert(b.clone(), label.clone());
+                }
+            }
+        }
+
+        if mail {
+            let dd = cfg.domain().to_string();
+            let name = info.account.clone();
+            cx.claim_account(&name, &dd, &label);
+            let aliases: Vec<Addr> = info
+                .addresses
+                .iter()
+                .filter(|a| **a != info.account_addr)
+                .filter_map(|a| a.split_once('@'))
+                .map(|(l, d)| (l.to_string(), d.to_string()))
+                .collect();
+            let mut obj = cx.base(true);
+            obj.insert("@type".into(), json!("User"));
+            obj.insert("aliases".into(), cx.alias_map(None, &aliases));
+            let mut own = vec![info.account_addr.clone()];
+            own.extend(aliases.iter().map(|a| format!("{}@{}", a.0, a.1)));
+            cx.own.insert(info.account_addr.clone(), own);
+            if let (crate::config::Description::DisplayName, Some(d)) =
+                (cfg.user_description, &p.display_name)
+            {
+                obj.insert("description".into(), json!(d));
+            }
+            let ids: Map<String, Value> =
+                member_of.iter().map(|k| (k.clone(), json!(true))).collect();
+            obj.insert("memberGroupIds".into(), Value::Object(ids));
+            cx.insert(&name, &dd, obj);
+            cx.out.users += 1;
+        }
+        cx.out.people.push(info);
     }
 
     cx.extras();
