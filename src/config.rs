@@ -12,9 +12,9 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MembersWithoutMailbox {
-    /// Emit an account named after the person's id in `default_domain`, so
-    /// the membership has somewhere to live. The account name is an address:
-    /// `<id>@<default_domain>` becomes deliverable. Opt-in only.
+    /// Give the person an account anyway (named as for a mail person, with
+    /// the same computed addresses), so the membership has somewhere to
+    /// live. Opt-in only.
     Create,
     /// Emit nothing: no account, no address, the membership is not mirrored.
     /// The check output says so.
@@ -38,34 +38,43 @@ pub enum Description {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Attributes {
-    /// Attribute that gives a person or team its mailbox address.
+    /// Attribute that gives a team its mailbox address. People do not store a
+    /// mailbox: their addresses are computed from their names.
     #[serde(default = "d_mailbox")]
     pub mailbox: String,
-    /// Alias attributes are this prefix plus 1..=`alias_count`.
-    #[serde(default = "d_alias_prefix")]
-    pub alias_prefix: String,
-    #[serde(default = "d_alias_count")]
-    pub alias_count: usize,
+    /// The list attribute (array of address strings) with the addresses that
+    /// cannot be computed: extras of a person, aliases of a team.
+    #[serde(default = "d_alias")]
+    pub alias: String,
 }
 
 impl Default for Attributes {
     fn default() -> Self {
         Attributes {
             mailbox: d_mailbox(),
-            alias_prefix: d_alias_prefix(),
-            alias_count: d_alias_count(),
+            alias: d_alias(),
         }
     }
+}
+
+/// The name rules' configuration.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamesCfg {
+    /// People with one of these surnames get addresses made of the first
+    /// name alone. Compared in normalized form (see `names::surname`).
+    #[serde(default)]
+    pub bare_surnames: Vec<String>,
 }
 
 fn d_mailbox() -> String {
     "mailbox".into()
 }
-fn d_alias_prefix() -> String {
+fn d_alias() -> String {
     "mailalias".into()
 }
-fn d_alias_count() -> usize {
-    12
+fn d_mail_group() -> String {
+    "mail".into()
 }
 fn d_team_prefix() -> String {
     "mailbox_".into()
@@ -87,10 +96,8 @@ pub struct Defaults {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PersonCfg {
-    /// Keeps an account that already exists under another name. Default:
-    /// the local part of the person's mailbox. The name is an address in the
-    /// mailbox's domain, so a name that differs from the mailbox local part
-    /// keeps `<name>@<domain>` deliverable.
+    /// Keeps an account that already exists under another name. Default: the
+    /// person's id. `<name>@<default_domain>` is an address of the person.
     pub account_name: Option<String>,
 }
 
@@ -111,8 +118,14 @@ pub struct Config {
     /// How a domain is referenced in the plan; `{domain}` is replaced.
     #[serde(default = "d_domain_ref")]
     pub domain_ref: String,
-    /// Domain of accounts created for members without a mailbox.
+    /// Domain of the computed addresses and of the account names. Must be one
+    /// of `domains`; may be left out when there is exactly one domain.
     pub default_domain: Option<String>,
+    /// Only a person who lists this group gets a mail account.
+    #[serde(default = "d_mail_group")]
+    pub mail_group: String,
+    #[serde(default)]
+    pub names: NamesCfg,
     #[serde(default)]
     pub attributes: Attributes,
     /// Groups with this prefix and a mailbox attribute are team mailboxes.
@@ -161,6 +174,13 @@ impl Config {
         }
         if let Some(d) = &mut self.default_domain {
             *d = d.to_ascii_lowercase();
+        } else if self.domains.len() == 1 {
+            self.default_domain = Some(self.domains[0].clone());
+        }
+        for s in &mut self.names.bare_surnames {
+            if let Ok(n) = crate::names::normalize_surname(s) {
+                *s = n;
+            }
         }
         for k in &mut self.leave_alone {
             *k = k.to_ascii_lowercase();
@@ -187,28 +207,30 @@ impl Config {
         if !self.domain_ref.contains("{domain}") {
             return Err("config: `domain_ref` must contain {domain}".into());
         }
-        if self.attributes.alias_count == 0 {
-            return Err("config: `attributes.alias_count` must be at least 1".into());
-        }
-        if self.attributes.mailbox.is_empty() || self.attributes.alias_prefix.is_empty() {
+        if self.attributes.mailbox.is_empty() || self.attributes.alias.is_empty() {
             return Err("config: attribute names must not be empty".into());
+        }
+        if self.attributes.mailbox == self.attributes.alias {
+            return Err("config: `attributes.mailbox` and `attributes.alias` must differ".into());
+        }
+        if self.mail_group.trim().is_empty() {
+            return Err("config: `mail_group` must not be empty".into());
         }
         if self.team_prefix.is_empty() {
             return Err("config: `team_prefix` must not be empty".into());
         }
-        match (&self.default_domain, self.members_without_mailbox) {
-            (Some(d), _) if !self.domains.contains(d) => {
+        match &self.default_domain {
+            Some(d) if !self.domains.contains(d) => {
                 return Err(format!(
                     "config: `default_domain` {d:?} is not in `domains`"
                 ));
             }
-            (None, MembersWithoutMailbox::Create) => {
-                return Err(
-                    "config: `members_without_mailbox = \"create\"` needs a `default_domain`"
-                        .into(),
-                );
-            }
+            None => return Err("config: `default_domain` is required (several domains)".into()),
             _ => {}
+        }
+        for s in &self.names.bare_surnames {
+            crate::names::normalize_surname(s)
+                .map_err(|e| format!("config: names.bare_surnames {s:?}: {e}"))?;
         }
         for (id, p) in &self.people {
             if let Some(n) = &p.account_name {
@@ -239,6 +261,11 @@ impl Config {
             }
         }
         Ok(())
+    }
+
+    /// The default mail domain (always set after `parse`).
+    pub fn domain(&self) -> &str {
+        self.default_domain.as_deref().unwrap_or_default()
     }
 
     /// The plan reference text of a domain.
@@ -272,9 +299,22 @@ mod tests {
         assert_eq!(c.members_without_mailbox, MembersWithoutMailbox::Skip);
         assert_eq!(c.domains, ["example.org"]);
         assert_eq!(c.attributes.mailbox, "mailbox");
-        assert_eq!(c.attributes.alias_count, 12);
+        assert_eq!(c.attributes.alias, "mailalias");
+        assert_eq!(c.mail_group, "mail");
+        assert_eq!(c.default_domain.as_deref(), Some("example.org"));
+        assert!(c.names.bare_surnames.is_empty());
         assert_eq!(c.team_prefix, "mailbox_");
         assert_eq!(c.domain_ref("example.org"), "<ref:Domain:example.org>");
+    }
+
+    #[test]
+    fn names_config_is_normalized() {
+        let c = Config::parse(
+            "domains=[\"a.org\"]\n[names]\nbare_surnames=[\"Corbet\",\"von Arx\",\"M\u{fc}ller\"]",
+        )
+        .unwrap();
+        assert_eq!(c.names.bare_surnames, ["corbet", "vonarx", "mueller"]);
+        assert_eq!(c.domain(), "a.org");
     }
 
     #[test]
@@ -282,7 +322,12 @@ mod tests {
         for t in [
             "domains=[]",
             "domains=[\"a b\"]",
-            "domains=[\"example.org\"]\nmembers_without_mailbox=\"create\"",
+            "domains=[\"example.org\",\"example.net\"]",
+            "domains=[\"example.org\"]\nmail_group=\" \"",
+            "domains=[\"example.org\"]\n[attributes]\nalias_prefix=\"x\"",
+            "domains=[\"example.org\"]\n[attributes]\nalias_count=3",
+            "domains=[\"example.org\"]\n[attributes]\nalias=\"mailbox\"",
+            "domains=[\"example.org\"]\n[names]\nbare_surnames=[\"\u{418}\"]",
             "domains=[\"example.org\"]\ndefault_domain=\"example.net\"",
             "domains=[\"example.org\"]\n[people.a]\naccount_name=\"x@y\"",
             "domains=[\"example.org\"]\nmembers_without_mailbox=\"skip\"\ndomain_ref=\"x\"",

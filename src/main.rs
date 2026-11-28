@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Julian Corbet
 
 use clap::{Args, Parser, Subcommand};
-use cmlu::{build, config::Config, decl, plan};
+use cmlu::{adduser, build, config::Config, decl, plan, report};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -51,6 +51,79 @@ enum Cmd {
         #[arg(long, requires = "prune_list")]
         server_plan: Option<PathBuf>,
     },
+    /// Show the names of every person: account, addresses, booking names.
+    /// One tab-separated line per person, sorted by id: id, account (`-`
+    /// without), main address, all addresses (space separated), booking
+    /// names, and `reserved` for a person without a mail account (the
+    /// addresses shown are then only reserved). Exit code 0 = shown, 1 =
+    /// problems (on standard error, nothing shown), 2 = error.
+    Names {
+        #[command(flatten)]
+        input: Input,
+        /// Print a JSON array instead (id, account, mail, main, addresses,
+        /// booking).
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the claims file (`{"claim": ..., "users": {id: address}}`) of the
+    /// people with a mail account, or check a claims file against them.
+    /// Exit code 0 = printed / matches, 1 = problems, 2 = error.
+    Claims {
+        #[command(flatten)]
+        input: Input,
+        /// The name of the claim.
+        #[arg(long, default_value = "mailbox")]
+        claim: String,
+        /// Check this claims file instead of printing one: every person with
+        /// an account has an entry, no one else has, and each entry is one of
+        /// the person's addresses.
+        #[arg(long, value_name = "FILE")]
+        check: Option<PathBuf>,
+    },
+    /// Compare two rendered plans: every address of the base plan must still
+    /// be on the same account in the new plan, unless it is released.
+    /// New addresses are fine. Exit code 0 = kept, 1 = problems (one line per
+    /// vanished or moved address), 2 = error.
+    Keep {
+        /// The plan so far: a directory with `Account.json`, or the file.
+        #[arg(long)]
+        base_plan: PathBuf,
+        /// The new plan: a directory with `Account.json`, or the file.
+        #[arg(long)]
+        plan: PathBuf,
+        /// An address that may go away or move (repeatable).
+        #[arg(long = "release", value_name = "ADDRESS")]
+        release: Vec<String>,
+    },
+    /// Add a person to the users file: checks the whole declaration with the
+    /// new person, then inserts exactly one line. Exit code 0 = added (or
+    /// fine with `--dry-run`), 1 = problems (nothing changed), 2 = error.
+    AddPerson {
+        #[command(flatten)]
+        input: Input,
+        /// The first names, as typed (`"Julian Yves Richard"`).
+        #[arg(long)]
+        first: String,
+        /// The surname, as typed. May be left out only together with `--id`.
+        #[arg(long)]
+        last: Option<String>,
+        /// The id (`^[a-z][a-z0-9]*$`, free). Default: derived from the names.
+        #[arg(long)]
+        id: Option<String>,
+        /// The display name. Default: first names and surname joined by a space.
+        #[arg(long)]
+        display: Option<String>,
+        /// The contact address (not a mailbox). Default: the main computed
+        /// address when the person is in the mail group; else required.
+        #[arg(long)]
+        email: Option<String>,
+        /// A group of the person (repeatable); it must exist.
+        #[arg(long = "group", value_name = "GROUP")]
+        group: Vec<String>,
+        /// Check and print, change nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Validate the declaration without writing anything.
     /// Exit code 0 = valid, 1 = problems (one line each), 2 = error.
     Check {
@@ -81,8 +154,115 @@ fn generate(i: &Input) -> Result<build::Output, String> {
     Ok(out)
 }
 
+/// Problems on standard error; exit code 1.
+fn fail(problems: &[String]) -> u8 {
+    for p in problems {
+        eprintln!("{p}");
+    }
+    1
+}
+
 fn run(cli: Cli) -> Result<u8, String> {
     match cli.cmd {
+        Cmd::Names { input, json } => {
+            let out = generate(&input)?;
+            if !out.problems.is_empty() {
+                return Ok(fail(&out.problems));
+            }
+            if json {
+                print!("{}", report::names_json(&out.people));
+            } else {
+                print!("{}", report::names_text(&out.people));
+            }
+            Ok(0)
+        }
+        Cmd::Claims {
+            input,
+            claim,
+            check,
+        } => {
+            let out = generate(&input)?;
+            if !out.problems.is_empty() {
+                return Ok(fail(&out.problems));
+            }
+            let Some(file) = check else {
+                print!("{}", report::claims_json(&claim, &out.people));
+                return Ok(0);
+            };
+            let problems = report::claims_check(&claim, &read(&file)?, &out.people)
+                .map_err(|e| format!("{}: {e}", file.display()))?;
+            if problems.is_empty() {
+                println!("ok: claims file matches");
+                return Ok(0);
+            }
+            for p in &problems {
+                println!("{p}");
+            }
+            Ok(1)
+        }
+        Cmd::Keep {
+            base_plan,
+            plan: new_plan,
+            release,
+        } => {
+            let base = plan::read_account_addresses(&base_plan)?;
+            let new = plan::read_account_addresses(&new_plan)?;
+            let k = plan::keep(&base, &new, &release);
+            if !k.problems.is_empty() {
+                for p in &k.problems {
+                    println!("{p}");
+                }
+                return Ok(1);
+            }
+            println!(
+                "ok: {} address(es) kept, {} added, {} released",
+                k.kept, k.added, k.released
+            );
+            Ok(0)
+        }
+        Cmd::AddPerson {
+            input,
+            first,
+            last,
+            id,
+            display,
+            email,
+            group,
+            dry_run,
+        } => {
+            let cfg = Config::load(&input.config)?;
+            let users_text = read(&input.users)?;
+            let people = decl::parse_users(&users_text)?;
+            let groups = decl::parse_groups(&read(&input.groups)?)?;
+            let new = adduser::NewPerson {
+                first,
+                last,
+                id,
+                display,
+                email,
+                groups: group,
+            };
+            let added = match adduser::prepare(&people, &groups, &cfg, &new) {
+                Ok(a) => a,
+                Err(problems) => return Ok(fail(&problems)),
+            };
+            let text = adduser::insert_line(&users_text, &added.person.id, &added.line)?;
+            let i = &added.info;
+            println!("id: {}", i.id);
+            println!(
+                "account: {}",
+                if i.mail { i.account_addr.as_str() } else { "-" }
+            );
+            println!("addresses: {}", i.addresses.join(" "));
+            println!("booking: {}", i.booking.join(" "));
+            if dry_run {
+                println!("dry run: {} not changed", input.users.display());
+            } else {
+                adduser::write_atomic(&input.users, &text)?;
+                println!("added to {}", input.users.display());
+            }
+            Ok(0)
+        }
         Cmd::Check { input } => {
             let out = generate(&input)?;
             for n in &out.notes {
