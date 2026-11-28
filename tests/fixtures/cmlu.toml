@@ -1,0 +1,21 @@
+domains = ["corbet.ch"]
+default_domain = "corbet.ch"
+mail_group = "mail"
+
+[names]
+bare_surnames = ["Corbet"]
+
+[people.carmenb]
+account_name = "carmen.barmettler"
+
+[people.lisah]
+account_name = "lisa.hoerle"
+
+[people.richc]
+account_name = "richc"
+
+[people.testuser]
+account_name = "testuser"
+
+[accounts."career@corbet.ch"]
+extra_aliases = ["career+app@corbet.ch"]

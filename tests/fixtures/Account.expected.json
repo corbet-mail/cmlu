@@ -5,35 +5,53 @@
     "domainId"
   ],
   "items": {
-    "alice|example.org": {
-      "@type": "User",
+    "career|corbet.ch": {
+      "@type": "Group",
       "aliases": {
         "0": {
           "description": null,
-          "domainId": "<ref:Domain:example.org>",
+          "domainId": "<ref:Domain:corbet.ch>",
           "enable": true,
-          "name": "a.example"
+          "name": "jobs"
         },
         "1": {
           "description": null,
-          "domainId": "<ref:Domain:example.net>",
+          "domainId": "<ref:Domain:corbet.ch>",
           "enable": true,
-          "name": "alice"
+          "name": "career+app"
         }
       },
-      "description": "Alice Example",
-      "domainId": "<ref:Domain:example.org>",
+      "description": null,
+      "domainId": "<ref:Domain:corbet.ch>",
+      "externalId": null,
+      "locale": "en-US",
+      "memberTenantId": null,
+      "name": "career",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {},
+      "roles": {
+        "@type": "Default"
+      },
+      "timeZone": null
+    },
+    "carmen.barmettler|corbet.ch": {
+      "@type": "User",
+      "aliases": {},
+      "description": "Carmen Barmettler",
+      "domainId": "<ref:Domain:corbet.ch>",
       "encryptionAtRest": {
         "@type": "Disabled"
       },
       "externalId": null,
       "locale": "en-US",
       "memberGroupIds": {
-        "<ref:Account:sales|example.net>": true,
-        "<ref:Account:support|example.org>": true
+        "<ref:Account:career|corbet.ch>": true,
+        "<ref:Account:org|corbet.ch>": true
       },
       "memberTenantId": null,
-      "name": "alice",
+      "name": "carmen.barmettler",
       "permissions": {
         "@type": "Inherit"
       },
@@ -43,48 +61,50 @@
       },
       "timeZone": null
     },
-    "bobby|example.net": {
+    "lisa.hoerle|corbet.ch": {
       "@type": "User",
       "aliases": {
         "0": {
           "description": null,
-          "domainId": "<ref:Domain:example.net>",
+          "domainId": "<ref:Domain:corbet.ch>",
           "enable": true,
-          "name": "bob"
+          "name": "lisa-marie.hoerle"
+        },
+        "1": {
+          "description": null,
+          "domainId": "<ref:Domain:corbet.ch>",
+          "enable": true,
+          "name": "marie.hoerle"
         }
       },
-      "description": "Bob Sample",
-      "domainId": "<ref:Domain:example.net>",
+      "description": "Lisa-Marie Hörle",
+      "domainId": "<ref:Domain:corbet.ch>",
       "encryptionAtRest": {
         "@type": "Disabled"
       },
       "externalId": null,
       "locale": "en-US",
-      "memberGroupIds": {
-        "<ref:Account:support|example.org>": true
-      },
+      "memberGroupIds": {},
       "memberTenantId": null,
-      "name": "bobby",
+      "name": "lisa.hoerle",
       "permissions": {
         "@type": "Inherit"
       },
-      "quotas": {
-        "maxAppPasswords": 20
-      },
+      "quotas": {},
       "roles": {
         "@type": "User"
       },
       "timeZone": null
     },
-    "sales|example.net": {
+    "org|corbet.ch": {
       "@type": "Group",
       "aliases": {},
       "description": null,
-      "domainId": "<ref:Domain:example.net>",
+      "domainId": "<ref:Domain:corbet.ch>",
       "externalId": null,
       "locale": "en-US",
       "memberTenantId": null,
-      "name": "sales",
+      "name": "org",
       "permissions": {
         "@type": "Inherit"
       },
@@ -94,40 +114,79 @@
       },
       "timeZone": null
     },
-    "support|example.org": {
-      "@type": "Group",
+    "richc|corbet.ch": {
+      "@type": "User",
       "aliases": {
         "0": {
           "description": null,
-          "domainId": "<ref:Domain:example.org>",
+          "domainId": "<ref:Domain:corbet.ch>",
           "enable": true,
-          "name": "help"
+          "name": "julian"
         },
         "1": {
           "description": null,
-          "domainId": "<ref:Domain:example.org>",
+          "domainId": "<ref:Domain:corbet.ch>",
           "enable": true,
-          "name": "support+app1"
+          "name": "yves"
         },
         "2": {
           "description": null,
-          "domainId": "<ref:Domain:example.org>",
+          "domainId": "<ref:Domain:corbet.ch>",
           "enable": true,
-          "name": "help+app2"
+          "name": "richard"
         }
       },
-      "description": null,
-      "domainId": "<ref:Domain:example.org>",
+      "description": "Julian Corbet",
+      "domainId": "<ref:Domain:corbet.ch>",
+      "encryptionAtRest": {
+        "@type": "Disabled"
+      },
       "externalId": null,
       "locale": "en-US",
+      "memberGroupIds": {},
       "memberTenantId": null,
-      "name": "support",
+      "name": "richc",
       "permissions": {
         "@type": "Inherit"
       },
       "quotas": {},
       "roles": {
-        "@type": "Default"
+        "@type": "User"
+      },
+      "timeZone": null
+    },
+    "testuser|corbet.ch": {
+      "@type": "User",
+      "aliases": {
+        "0": {
+          "description": null,
+          "domainId": "<ref:Domain:corbet.ch>",
+          "enable": true,
+          "name": "test.user"
+        },
+        "1": {
+          "description": null,
+          "domainId": "<ref:Domain:corbet.ch>",
+          "enable": true,
+          "name": "test"
+        }
+      },
+      "description": "Test User",
+      "domainId": "<ref:Domain:corbet.ch>",
+      "encryptionAtRest": {
+        "@type": "Disabled"
+      },
+      "externalId": null,
+      "locale": "en-US",
+      "memberGroupIds": {},
+      "memberTenantId": null,
+      "name": "testuser",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {},
+      "roles": {
+        "@type": "User"
       },
       "timeZone": null
     }

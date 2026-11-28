@@ -1,11 +1,10 @@
 [
-  {"id": "alice", "displayName": "Alice Example", "firstName": "Alice", "lastName": "Example",
-   "groups": ["staff", "mailbox_support", "mailbox_sales"],
-   "mailbox": "Alice@example.org", "mailalias1": "a.example@example.org", "mailalias2": "alice@example.net", "uidnumber": "1000"},
-  {"id": "bob", "displayName": "Bob Sample", "firstName": "Bob", "lastName": "Sample",
-   "groups": ["staff", "mailbox_support", "mailbox_ops"], "mailbox": "bob@example.net"},
-  {"id": "carol", "displayName": "Carol Test", "firstName": "Carol", "lastName": "Test",
-   "groups": ["mailbox_sales"]},
-  {"id": "dave", "displayName": "", "firstName": "", "lastName": "", "groups": ["staff"],
-   "mailalias1": "ignored@example.org"}
+  {"id": "admin", "email": "admin@contact.example", "displayName": "Admin", "firstName": "J.", "lastName": "C.", "groups": ["lldap_admin"]},
+  {"id": "carmenb", "email": "carmen@contact.example", "displayName": "Carmen Barmettler", "firstName": "Carmen", "lastName": "Barmettler", "groups": ["mail", "mailbox_career", "mailbox_org"]},
+  {"id": "cornelc", "email": "cornelius@contact.example", "displayName": "Cornelius Corbet", "firstName": "Cornelius", "lastName": "Corbet", "groups": ["staff"]},
+  {"id": "foxgirl", "email": "fox@contact.example", "displayName": "", "firstName": "", "lastName": "", "groups": []},
+  {"id": "jonathans", "email": "jonathan@contact.example", "displayName": "Jonathan Steffen", "firstName": "Jonathan", "lastName": "Steffen", "groups": ["staff"]},
+  {"id": "lisah", "email": "lisa@contact.example", "displayName": "Lisa-Marie H\u00f6rle", "firstName": "Lisa-Marie", "lastName": "H\u00f6rle", "groups": ["mail"]},
+  {"id": "richc", "email": "julian@contact.example", "displayName": "Julian Corbet", "firstName": "Julian Yves Richard", "lastName": "Corbet", "groups": ["lldap_admin", "mail", "staff"]},
+  {"id": "testuser", "email": "test@contact.example", "displayName": "Test User", "firstName": "Test", "lastName": "User", "groups": ["mail"], "mailalias": ["test@corbet.ch"], "uidnumber": "1000"}
 ]

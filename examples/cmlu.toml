@@ -6,12 +6,16 @@ domains = ["example.org", "example.net"]
 # How a domain is referenced in the plan ({domain} is replaced).
 domain_ref = "<ref:Domain:{domain}>"
 
-# Domain of the account made (only with "create") for a team member without a mailbox.
+# Domain of the computed addresses and of the account names (one of `domains`;
+# may be left out when there is exactly one domain).
 default_domain = "example.org"
 
-# What to do with a team member without a mailbox: skip (default: no account,
-# no address) | create (an account named after the id: <id>@default_domain
-# becomes a deliverable address) | fail.
+# Only a person who lists this group gets a mail account.
+mail_group = "mail"
+
+# What to do with a person outside the mail group who is in a team: skip
+# (default: no account, no address) | create (an account like a mail person's)
+# | fail.
 members_without_mailbox = "skip"
 
 # Where a user's description comes from: display-name | none.
@@ -24,10 +28,16 @@ team_prefix = "mailbox_"
 # (name@domain). They are never generated and never taken over.
 leave_alone = ["alice-old@example.org"]
 
+# Attribute names: the team's mailbox, and the list of addresses that cannot
+# be computed (extras of a person, aliases of a team).
 [attributes]
 mailbox = "mailbox"
-alias_prefix = "mailalias"
-alias_count = 12
+alias = "mailalias"
+
+# People with one of these surnames get addresses made of the first name
+# alone (compared in normalized form).
+[names]
+bare_surnames = ["Example"]
 
 # Top-level account fields that replace the built-in ones.
 [defaults.user]
@@ -37,11 +47,11 @@ locale = "en-US"
 roles = { "@type" = "Default" }
 
 # Per-account facts only the server knows (key: name@domain).
-[overrides."bobby@example.net"]
+[overrides."bobby@example.org"]
 quotas = { maxAppPasswords = 20 }
 
-# An account that already exists under another name than the mailbox's local
-# part (the default name). The name stays an address of its own.
+# An account that exists under another name than the id (the default name).
+# `<name>@<default_domain>` is an address of the person.
 [people.bob]
 account_name = "bobby"
 
