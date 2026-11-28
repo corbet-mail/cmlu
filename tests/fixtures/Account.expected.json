@@ -61,6 +61,41 @@
       },
       "timeZone": null
     },
+    "hans-paul.mueller|example.org": {
+      "@type": "User",
+      "aliases": {
+        "0": {
+          "description": null,
+          "domainId": "<ref:Domain:example.org>",
+          "enable": true,
+          "name": "hans.mueller"
+        },
+        "1": {
+          "description": null,
+          "domainId": "<ref:Domain:example.org>",
+          "enable": true,
+          "name": "paul.mueller"
+        }
+      },
+      "description": "Hans-Paul Müller",
+      "domainId": "<ref:Domain:example.org>",
+      "encryptionAtRest": {
+        "@type": "Disabled"
+      },
+      "externalId": null,
+      "locale": "en-US",
+      "memberGroupIds": {},
+      "memberTenantId": null,
+      "name": "hans-paul.mueller",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {},
+      "roles": {
+        "@type": "User"
+      },
+      "timeZone": null
+    },
     "lena.hoefli|example.org": {
       "@type": "User",
       "aliases": {

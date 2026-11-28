@@ -6,7 +6,8 @@
 //! Rules (each one is checked against a real server snapshot, see README):
 //!
 //! * a person who lists the mail group gets a `User` account named after the
-//!   person's id (or the pinned `account_name`), in the default domain; the
+//!   person's main address (or the pinned `account_name`), in the default
+//!   domain; the
 //!   addresses of the person are computed from the names (see `names`), the
 //!   stored extras follow; every address except the account's own becomes an
 //!   alias,
@@ -16,7 +17,8 @@
 //! * a person's team memberships become `memberGroupIds` on the person's
 //!   account (always present on users, so removals propagate),
 //! * every person in the declaration, with or without an account, takes its
-//!   names: id, account name, computed and stored addresses, booking names.
+//!   names: computed and stored addresses, the account address when there is
+//!   one, booking names. The id alone reserves nothing.
 //!   Two owners of one name are a problem.
 
 use crate::config::{Config, MembersWithoutMailbox};
@@ -45,7 +47,7 @@ pub struct Output {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersonInfo {
     pub id: String,
-    /// The account name (pinned or the id), whether or not an account exists.
+    /// The account name (pinned, else the main address's local part, else the id), whether or not an account exists.
     pub account: String,
     /// `<account>@<default domain>`, lowercase.
     pub account_addr: String,
@@ -102,12 +104,10 @@ pub fn person_info(p: &Person, cfg: &Config, mail: bool, problems: &mut Vec<Stri
     let label = p.label();
     let dd = cfg.domain();
     let bare = &cfg.names.bare_surnames;
-    let account = cfg
-        .people
-        .get(&p.id)
-        .and_then(|c| c.account_name.clone())
-        .unwrap_or_else(|| p.id.clone());
-    let account_addr = format!("{account}@{dd}").to_ascii_lowercase();
+    let pinned = cfg.people.get(&p.id).and_then(|c| c.account_name.clone());
+    let pinned_addr = pinned
+        .as_ref()
+        .map(|n| format!("{n}@{dd}").to_ascii_lowercase());
 
     if p.has_value(&cfg.attributes.mailbox) {
         problems.push(format!(
@@ -160,7 +160,7 @@ pub fn person_info(p: &Person, cfg: &Config, mail: bool, problems: &mut Vec<Stri
                     problems.push(format!(
                         "{at}: {a} is already computed, remove it from the list"
                     ));
-                } else if a == account_addr {
+                } else if pinned_addr.as_deref() == Some(a.as_str()) {
                     problems.push(format!(
                         "{at}: {a} is the account's own address, remove it from the list"
                     ));
@@ -173,6 +173,17 @@ pub fn person_info(p: &Person, cfg: &Config, mail: bool, problems: &mut Vec<Stri
         }
     }
 
+    // The account is named after the main address, unless pinned; a person
+    // without any address keeps the id.
+    let account = pinned.unwrap_or_else(|| {
+        computed
+            .first()
+            .or(extras.first())
+            .and_then(|a| a.strip_suffix(&format!("@{dd}")))
+            .map(str::to_string)
+            .unwrap_or_else(|| p.id.clone())
+    });
+    let account_addr = format!("{account}@{dd}").to_ascii_lowercase();
     let mut addresses: Vec<String> = computed.iter().chain(extras.iter()).cloned().collect();
     if !addresses.contains(&account_addr) {
         addresses.push(account_addr.clone());
@@ -525,17 +536,28 @@ pub fn build(people: &[Person], groups: &[Group], cfg: &Config) -> Output {
                 mine.push((a.to_string(), role));
             }
         };
-        take(&info.account_addr, format!("{label} account name"));
+        // The id alone reserves nothing: the account address is taken when
+        // there is an account, a pin, or it is a computed or stored address.
+        let pinned = cfg
+            .people
+            .get(&p.id)
+            .is_some_and(|c| c.account_name.is_some());
+        if mail
+            || pinned
+            || info
+                .computed
+                .iter()
+                .chain(&info.extras)
+                .any(|a| *a == info.account_addr)
+        {
+            take(&info.account_addr, format!("{label} account name"));
+        }
         for a in &info.computed {
             take(a, format!("{label} computed address"));
         }
         for (i, a) in info.extras.iter().enumerate() {
             take(a, format!("{label} alias {}", i + 1));
         }
-        take(
-            &format!("{}@{}", p.id, cfg.domain()).to_ascii_lowercase(),
-            format!("{label} id"),
-        );
         for (a, role) in mine {
             if let Some((l, d)) = a.split_once('@') {
                 cx.claim_addr(&(l.to_string(), d.to_string()), &role);

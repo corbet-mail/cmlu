@@ -3,6 +3,7 @@
   {"id": "carole", "email": "carol@contact.example", "displayName": "Carol Example", "firstName": "Carol", "lastName": "Example", "groups": ["mail", "mailbox_sales", "mailbox_ops"]},
   {"id": "cyrils", "email": "cyril@contact.example", "displayName": "Cyril Sample", "firstName": "Cyril", "lastName": "Sample", "groups": ["staff"]},
   {"id": "fennec", "email": "moon@contact.example", "displayName": "", "firstName": "", "lastName": "", "groups": []},
+  {"id": "hansm", "email": "hans@contact.example", "displayName": "Hans-Paul M\u00fcller", "firstName": "Hans-Paul", "lastName": "M\u00fcller", "groups": ["mail"]},
   {"id": "jonass", "email": "jonas@contact.example", "displayName": "Jonas Stone", "firstName": "Jonas", "lastName": "Stone", "groups": ["staff"]},
   {"id": "lenah", "email": "lena@contact.example", "displayName": "Lena-Marie H\u00f6fli", "firstName": "Lena-Marie", "lastName": "H\u00f6fli", "groups": ["mail"]},
   {"id": "noras", "email": "alice@contact.example", "displayName": "Alice Sample", "firstName": "Alice Beth Rose", "lastName": "Sample", "groups": ["lldap_admin", "mail", "staff"]},
