@@ -66,7 +66,7 @@ fn the_owners_personal_addresses_carry_their_own_names() {
             "{a}"
         );
     }
-    // the sign-in name has no sender name; its signature shows the display name
+    // the sign-in name is no sending address: no sender name; its signature shows the display name
     let g = &s.items["oliviao@example.org"];
     assert_eq!(g.name, None);
     assert!(g.text.starts_with("Olivia Marlowe\n+41 44"), "{}", g.text);
@@ -75,30 +75,43 @@ fn the_owners_personal_addresses_carry_their_own_names() {
 #[test]
 fn sparse_entries_give_short_signatures() {
     let s = fixture();
-    // display name and phone: two lines, no booking, no messengers
+    // first and last name win over the shorter display name, as sender name and in the name line
     let g = &s.items["dana.frost@example.org"];
-    assert_eq!(g.name, None);
+    assert_eq!(g.name.as_deref(), Some("Dana Frost"));
     assert_eq!(g.text, "Dana Frost\n+41 44 111 11 11");
     assert_eq!(
         g.html,
         "<div>Dana Frost</div><div style=\"color:#888888\"><a href=\"tel:+41441111111\" style=\"color:#888888\">+41 44 111 11 11</a></div>"
     );
-    // display name only: the name line
+    // names only: the name line
     let g = &s.items["emil.quill@example.org"];
-    assert_eq!(g.text, "Emil Quill");
+    assert_eq!(
+        (g.name.as_deref(), g.text.as_str()),
+        (Some("Emil Quill"), "Emil Quill")
+    );
     assert_eq!(g.html, "<div>Emil Quill</div>");
-    // no display name: first and last name
-    let users = USERS.replace("\"displayName\": \"Emil Quill\", ", "");
+    // no display name: nothing changes
+    let users = USERS.replace("\"displayName\": \"Emil\", ", "");
     let s = gen(&users, CONFIG);
     assert_eq!(s.items["emil.quill@example.org"].text, "Emil Quill");
-    // first name only
-    let users = users.replace("\"lastName\": \"Quill\", ", "");
+    // stacked first names are not split up
+    let stacked = USERS.replace("\"firstName\": \"Emil\"", "\"firstName\": \"Emil Jan\"");
+    let s = gen(&stacked, CONFIG);
+    assert_eq!(
+        s.items["emil.quill@example.org"].name.as_deref(),
+        Some("Emil Jan Quill")
+    );
+    assert_eq!(s.items["jan.quill@example.org"].text, "Emil Jan Quill");
+    // last name missing: the display name, then the names there are
+    let users = USERS.replace("\"lastName\": \"Quill\", ", "");
     let c = CONFIG.replace(
         "[people.dana]",
         "[people.emil]\naccount_name = \"emil\"\n\n[people.dana]",
     );
     let s = gen(&users, &c);
-    assert_eq!(s.items["emil@example.org"].text, "Emil");
+    assert_eq!(s.items["emil@example.org"].name.as_deref(), Some("Emil"));
+    let users = users.replace("\"displayName\": \"Emil\", ", "");
+    assert_eq!(gen(&users, &c).items["emil@example.org"].text, "Emil");
 }
 
 #[test]
@@ -224,6 +237,10 @@ fn bad_signature_config_is_rejected() {
         (
             "receive_only = [\"catchall@example.org\"]",
             "receive_only = [\"catchall\"]",
+        ),
+        (
+            "sign_in_only = [\"oliviao@example.org\"]",
+            "sign_in_only = [\"oliviao\"]",
         ),
         ("[signature.booking]", "[signature.bookings]"),
     ] {

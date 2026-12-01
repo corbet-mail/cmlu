@@ -125,6 +125,10 @@ pub struct SignatureCfg {
     /// Team addresses that only receive: no signature is made for them.
     #[serde(default)]
     pub receive_only: Vec<String>,
+    /// Addresses of a person that are no sending addresses (a sign-in name):
+    /// no sender name is set for them and their name line is the display name.
+    #[serde(default)]
+    pub sign_in_only: Vec<String>,
     /// The booking link rule.
     pub booking: BookingCfg,
     /// The plain text layout.
@@ -266,7 +270,7 @@ impl Config {
                 .into_iter()
                 .map(|(k, v)| (k.to_ascii_lowercase(), v))
                 .collect();
-            for k in &mut s.receive_only {
+            for k in s.receive_only.iter_mut().chain(&mut s.sign_in_only) {
                 *k = k.to_ascii_lowercase();
             }
         }
@@ -348,10 +352,10 @@ impl Config {
                     ));
                 }
             }
-            for k in &s.receive_only {
+            for k in s.receive_only.iter().chain(&s.sign_in_only) {
                 if split_key(k).is_none() {
                     return Err(format!(
-                        "config: signature.receive_only {k:?} is not of the form name@domain"
+                        "config: signature.receive_only and sign_in_only: {k:?} is not of the form name@domain"
                     ));
                 }
             }

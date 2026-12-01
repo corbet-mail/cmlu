@@ -20,6 +20,8 @@ owner = "olivia"
 team_name = "Olivia M. Rose Marlowe"
 # Team addresses that only receive: no signature.
 receive_only = ["catchall@example.org"]
+# The owner's login address is no sending address: no sender name.
+sign_in_only = ["oliviao@example.org"]
 
 # Sender names of single addresses (also personal ones): the owner's three personal addresses.
 [signature.names]

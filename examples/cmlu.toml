@@ -65,6 +65,8 @@ extra_aliases = ["support+app1@example.org", "help+app2@example.org"]
 owner = "bob"
 team_name = "Example Team"
 receive_only = []
+# Sign-in names are no sending addresses: no sender name.
+sign_in_only = []
 
 [signature.names]
 "bobby@example.org" = "Bob Example"

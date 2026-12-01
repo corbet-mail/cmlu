@@ -14,9 +14,13 @@
 //! * an item appears only when all its attributes have a value, a line
 //!   without an item is dropped, so a person with a bare username still gets
 //!   a signature: the name line,
-//! * the name line is the sender name when the configuration fixes one for
-//!   the address, else the display name, else first and last name, else the
-//!   username,
+//! * the sender name of a person's own address is the name the configuration
+//!   fixes for it; else, unless the address is `sign_in_only`, the first name
+//!   field as it stands (several first names are not split) and the last
+//!   name; when a part is missing the display name, else what there is of
+//!   the names, else the username. The name line shows the sender name; a
+//!   `sign_in_only` address has no sender name and shows the display name,
+//!   else first and last name, else the username,
 //! * the booking line comes from `signature.booking`: one link rule and the
 //!   list of people who have a booking page.
 
@@ -303,6 +307,17 @@ pub fn render_text(l: &Layout, data: &Data, name: &str) -> String {
     lines.join("\n")
 }
 
+/// The name a person's own address sends as: the first name field as it
+/// stands, then the last name; when either is missing the display name, else
+/// the names there are, else the username.
+pub fn sender_name(p: &Person) -> String {
+    let (first, last) = (p.first_name.trim(), p.last_name.trim());
+    if !first.is_empty() && !last.is_empty() {
+        return format!("{first} {last}");
+    }
+    person_name(p)
+}
+
 /// The shown name of a person: display name, else first and last name, else
 /// the username.
 pub fn person_name(p: &Person) -> String {
@@ -453,11 +468,15 @@ pub fn generate(people: &[Person], out: &Output, cfg: &Config) -> Result<Signatu
             if team && c.receive_only.contains(&a) {
                 continue;
             }
-            let name = c
-                .names
-                .get(&a)
-                .cloned()
-                .or_else(|| team.then(|| c.team_name.clone()));
+            let name = c.names.get(&a).cloned().or_else(|| {
+                if team {
+                    Some(c.team_name.clone())
+                } else if c.sign_in_only.contains(&a) {
+                    None
+                } else {
+                    Some(sender_name(person))
+                }
+            });
             let shown = name.clone().unwrap_or_else(|| person_name(person));
             let d = &data[person.id.as_str()];
             res.items.insert(
@@ -555,6 +574,21 @@ mod tests {
         assert_eq!(person_name(&p(None, "Amy", "Lee")), "Amy Lee");
         assert_eq!(person_name(&p(Some(" "), "Amy", "")), "Amy");
         assert_eq!(person_name(&p(None, "", "")), "amy");
+    }
+
+    #[test]
+    fn the_sender_name_is_first_then_last_name_as_they_stand() {
+        let g: [String; 0] = [];
+        let p = |disp, first, last| Person::new("amy", first, last, disp, None, &g);
+        assert_eq!(sender_name(&p(Some("Am"), "Amy", "Lee")), "Amy Lee");
+        assert_eq!(
+            sender_name(&p(Some("Am"), "Amy Ann Rose", "Lee")),
+            "Amy Ann Rose Lee"
+        );
+        assert_eq!(sender_name(&p(Some("Am"), "Amy", "")), "Am");
+        assert_eq!(sender_name(&p(None, "Amy", "")), "Amy");
+        assert_eq!(sender_name(&p(None, "", "Lee")), "Lee");
+        assert_eq!(sender_name(&p(None, "", "")), "amy");
     }
 
     #[test]
