@@ -59,3 +59,44 @@ account_name = "bobby"
 # after the declared aliases, never replacing them.
 [accounts."support@example.org"]
 extra_aliases = ["support+app1@example.org", "help+app2@example.org"]
+
+# Signatures (optional): the owner's data on the team addresses, one layout for everybody.
+[signature]
+owner = "bob"
+team_name = "Example Team"
+receive_only = []
+
+[signature.names]
+"bobby@example.org" = "Bob Example"
+
+# {booking} is the person's first booking name; only the people listed have the line.
+[signature.booking]
+link = "https://connect.example.org/{booking}"
+people = ["bob"]
+
+[signature.text]
+sep = " | "
+
+[[signature.text.lines]]
+items = [{ t = "{name}" }]
+
+[[signature.text.lines]]
+items = [{ attrs = ["phone"], t = "{phone}" }, { attrs = ["place"], t = "{place}" }]
+
+[[signature.text.lines]]
+items = [{ attrs = ["booking"], t = "Book a time: {booking}" }]
+
+[signature.html]
+sep = " · "
+
+[[signature.html.lines]]
+wrap = "<div>{}</div>"
+items = [{ t = "{name}" }]
+
+[[signature.html.lines]]
+wrap = "<div>{}</div>"
+items = [{ attrs = ["phone"], t = "<a href=\"tel:{phone:e164}\">{phone}</a>" }, { attrs = ["place"], t = "{place}" }]
+
+[[signature.html.lines]]
+wrap = "<div>{}</div>"
+items = [{ attrs = ["booking"], t = "<a href=\"{booking:url}\">Book a time</a>" }]

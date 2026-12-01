@@ -131,6 +131,18 @@ reports a person with an account and no entry, an entry of a person without an
 account (or not declared), and an entry that is none of the person's
 addresses. Exit code `1` on problems.
 
+### `cmlu signatures --users F --groups F --config F [--out FILE | --check FILE]`
+
+Makes the signature of every address of the generated accounts and prints
+`{"<address>": {"name": ..., "text": ..., "html": ...}}` (sorted, two spaces of
+indent, a final newline), or writes it to `--out`. `--check FILE` compares the
+file with what the declaration generates, byte for byte (exit `1` when it
+differs). Exit code `1` also for problems in the declaration or the layout
+(on standard error), `2` for a config without a `[signature]` section.
+`cmlu check` checks a configured layout too.
+
+Nobody types a signature. See "Signatures" below.
+
 ### `cmlu keep --base-plan DIR_OR_FILE --plan DIR_OR_FILE [--release ADDRESS]...`
 
 Compares two rendered `Account.json` files (or the directories holding them).
@@ -158,6 +170,45 @@ person per line, non-ASCII as `\uXXXX`, sorted by id), the neighbouring comma
 is fixed, every other byte stays, and the result is written atomically.
 
 Exit codes of all commands: `0` fine, `1` problems, `2` error.
+
+## Signatures
+
+The data of a person is a set of flat string attributes next to the standard
+ones in `users.json`: `phone`, `place`, `signal`, `threema`, `whatsapp`,
+`telegram`, `matrix`, `linkedin`. A value that does not fit the format its
+link needs (a phone number is `+` and digits with spaces, a Threema id is
+eight capital letters or digits, a Matrix id is `@name:host`, ...) is a
+problem, never a broken link. The attributes must be declared in the LLDAP
+user schema as plain strings (that check belongs to the declaration's own
+checker, cmlu does not read the schema).
+
+The wording and the layout are ONE template in the configuration: lines of
+items for the text form and for the HTML form (`[signature.text]`,
+`[signature.html]`). An item appears only when all its `attrs` have a value; a
+line without an item drops out. Placeholders: `{name}`, `{attr}`,
+`{attr:url}` (percent-encoded), `{attr:e164}` (`+` and digits). A text item
+with `same = { with = "phone", label = "Signal" }` merges with the other
+items of its line that carry the same number: `Signal, WhatsApp: same
+number`. An item that uses an attribute it does not list, an unknown
+placeholder or form, an image, or an HTML line without `wrap` is a problem.
+
+Who carries whose data:
+
+* an address of a team (`Group`) account carries the data of
+  `signature.owner` and the sender name `signature.team_name`;
+* an address of a person's account carries that person's data;
+* `signature.names` fixes a sender name for single addresses (the owner's
+  personal ones); an address without one leaves the sender name alone
+  (`name` is `null`) and its name line is the display name, else first and
+  last name, else the username;
+* `signature.receive_only` lists team addresses that get no signature.
+
+The booking line comes from `signature.booking`: `link` is one https link in
+which `{booking}` is the person's first booking name, and `people` lists who
+has a booking page. One fixed link for one person today
+(`link = "https://connect.example.org/time"`, `people = ["olivia"]`), the
+computed link later (`link = "https://connect.{booking}.example.org/"`, more
+people): only these two values change.
 
 ## Mapping
 
@@ -194,6 +245,7 @@ built-in defaults, then `[defaults.user]` / `[defaults.group]`, then
 | `attributes.mailbox`, `attributes.alias` | team mailbox attribute and the list attribute; defaults `mailbox`, `mailalias` |
 | `defaults.user`, `defaults.group` | top-level account fields replacing the built-ins |
 | `overrides."name@domain"` | per-account fields (facts only the server knows) |
+| `signature` | the signatures: `owner`, `team_name`, `names."name@domain"`, `receive_only`, `booking.link`, `booking.people`, `text` and `html` layouts (see Signatures; optional) |
 | `leave_alone` | accounts (`name@domain`) that exist on the server but not in the declaration; never generated, and a declared account that would take their place is an error |
 
 ## What it deliberately does not do
