@@ -111,6 +111,79 @@ pub struct AccountCfg {
     pub extra_aliases: Vec<String>,
 }
 
+/// How a signature is built, see `signature`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignatureCfg {
+    /// The id of the person whose data the team addresses carry.
+    pub owner: String,
+    /// The sender name of a team address that has no entry in `names`.
+    pub team_name: String,
+    /// Sender names of single addresses (also personal ones).
+    #[serde(default)]
+    pub names: BTreeMap<String, String>,
+    /// Team addresses that only receive: no signature is made for them.
+    #[serde(default)]
+    pub receive_only: Vec<String>,
+    /// The booking link rule.
+    pub booking: BookingCfg,
+    /// The plain text layout.
+    pub text: Layout,
+    /// The HTML layout.
+    pub html: Layout,
+}
+
+/// The booking link: one rule, one list of people.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BookingCfg {
+    /// An https link. `{booking}` is replaced by the person's first booking
+    /// name (`olivia`), so the rule can be one fixed link today and
+    /// `https://connect.{booking}.example.org/` later.
+    pub link: String,
+    /// The people (declared ids) whose signature has the booking line.
+    #[serde(default)]
+    pub people: Vec<String>,
+}
+
+/// One layout: lines of items, joined by `sep` inside a line.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layout {
+    pub sep: String,
+    pub lines: Vec<Line>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Line {
+    /// HTML only: the markup around the joined items; `{}` is the content.
+    pub wrap: Option<String>,
+    /// Text only: appended to the merged label of `same` items.
+    pub same_suffix: Option<String>,
+    pub items: Vec<Item>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Item {
+    /// The item appears only when all of these attributes have a value.
+    #[serde(default)]
+    pub attrs: Vec<String>,
+    /// The wording: `{name}`, `{attr}`, `{attr:url}`, `{attr:e164}`.
+    pub t: String,
+    /// Text only: when `with` has the same number as the item's first
+    /// attribute, the item is merged into one `label, label: same number`.
+    pub same: Option<Same>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Same {
+    pub with: String,
+    pub label: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -153,6 +226,8 @@ pub struct Config {
     /// account that would take their place.
     #[serde(default)]
     pub leave_alone: Vec<String>,
+    /// Signatures; without this section `cmlu signatures` has nothing to do.
+    pub signature: Option<SignatureCfg>,
 }
 
 impl Config {
@@ -185,6 +260,15 @@ impl Config {
         }
         for k in &mut self.leave_alone {
             *k = k.to_ascii_lowercase();
+        }
+        if let Some(s) = &mut self.signature {
+            s.names = std::mem::take(&mut s.names)
+                .into_iter()
+                .map(|(k, v)| (k.to_ascii_lowercase(), v))
+                .collect();
+            for k in &mut s.receive_only {
+                *k = k.to_ascii_lowercase();
+            }
         }
         self.accounts = std::mem::take(&mut self.accounts)
             .into_iter()
@@ -247,6 +331,27 @@ impl Config {
                 if o.contains_key(f) {
                     return Err(format!(
                         "config: overrides.{k:?} must not set {f}; use accounts.{k:?}.extra_aliases for aliases"
+                    ));
+                }
+            }
+        }
+        if let Some(s) = &self.signature {
+            if s.owner.trim().is_empty() || s.team_name.trim().is_empty() {
+                return Err(
+                    "config: signature.owner and signature.team_name must not be empty".into(),
+                );
+            }
+            for (k, v) in &s.names {
+                if split_key(k).is_none() || v.trim().is_empty() {
+                    return Err(format!(
+                        "config: signature.names.{k:?} must be name@domain = a name"
+                    ));
+                }
+            }
+            for k in &s.receive_only {
+                if split_key(k).is_none() {
+                    return Err(format!(
+                        "config: signature.receive_only {k:?} is not of the form name@domain"
                     ));
                 }
             }

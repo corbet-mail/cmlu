@@ -15,3 +15,4 @@ pub mod decl;
 pub mod names;
 pub mod plan;
 pub mod report;
+pub mod signature;

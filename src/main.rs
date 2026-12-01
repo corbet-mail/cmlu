@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Julian Corbet
 
 use clap::{Args, Parser, Subcommand};
-use cmlu::{adduser, build, config::Config, decl, plan, report};
+use cmlu::{adduser, build, config::Config, decl, plan, report, signature};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -100,6 +100,22 @@ enum Cmd {
         #[arg(long, value_name = "FILE")]
         check: Option<PathBuf>,
     },
+    /// Print the signature file (`{address: {name, text, html}}`) of every
+    /// address of the generated accounts, made from the people's attributes
+    /// and the one layout in the configuration (`[signature]`), or check a
+    /// signature file against it. Exit code 0 = printed / written / matches,
+    /// 1 = problems (nothing written), 2 = error.
+    Signatures {
+        #[command(flatten)]
+        input: Input,
+        /// Write the file here instead of printing it.
+        #[arg(short, long, conflicts_with = "check")]
+        out: Option<PathBuf>,
+        /// Check this signature file instead: it must be what the
+        /// declaration generates, byte for byte.
+        #[arg(long, value_name = "FILE")]
+        check: Option<PathBuf>,
+    },
     /// Compare two rendered plans: every address of the base plan must still
     /// be on the same account in the new plan, unless it is released.
     /// New addresses are fine. Exit code 0 = kept, 1 = problems (one line per
@@ -166,12 +182,16 @@ fn read(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
 }
 
-fn generate(i: &Input) -> Result<build::Output, String> {
+fn load(i: &Input) -> Result<(Config, Vec<decl::Person>, build::Output), String> {
     let cfg = Config::load(&i.config)?;
     let people = decl::parse_users(&read(&i.users)?)?;
     let groups = decl::parse_groups(&read(&i.groups)?)?;
     let out = build::build(&people, &groups, &cfg);
-    Ok(out)
+    Ok((cfg, people, out))
+}
+
+fn generate(i: &Input) -> Result<build::Output, String> {
+    Ok(load(i)?.2)
 }
 
 /// Problems on standard error; exit code 1.
@@ -219,6 +239,37 @@ fn run(cli: Cli) -> Result<u8, String> {
                 println!("{p}");
             }
             Ok(1)
+        }
+        Cmd::Signatures { input, out, check } => {
+            let (cfg, people, built) = load(&input)?;
+            if !built.problems.is_empty() {
+                return Ok(fail(&built.problems));
+            }
+            let sigs = signature::generate(&people, &built, &cfg)?;
+            if !sigs.problems.is_empty() {
+                return Ok(fail(&sigs.problems));
+            }
+            let text = signature::to_json(&sigs.items);
+            if let Some(file) = check {
+                if read(&file)? == text {
+                    println!("ok: {} signature(s) match", sigs.items.len());
+                    return Ok(0);
+                }
+                println!(
+                    "{} is not what the declaration generates (cmlu signatures --out)",
+                    file.display()
+                );
+                return Ok(1);
+            }
+            match out {
+                Some(f) => {
+                    std::fs::write(&f, &text)
+                        .map_err(|e| format!("cannot write {}: {e}", f.display()))?;
+                    println!("wrote {} signature(s)", sigs.items.len());
+                }
+                None => print!("{text}"),
+            }
+            Ok(0)
         }
         Cmd::Keep {
             base_plan,
@@ -287,9 +338,13 @@ fn run(cli: Cli) -> Result<u8, String> {
             Ok(0)
         }
         Cmd::Check { input } => {
-            let out = generate(&input)?;
+            let (cfg, people, mut out) = load(&input)?;
             for n in &out.notes {
                 println!("note: {n}");
+            }
+            // a configured layout is part of the declaration: check it too
+            if out.problems.is_empty() && cfg.signature.is_some() {
+                out.problems = signature::generate(&people, &out, &cfg)?.problems;
             }
             if out.problems.is_empty() {
                 println!(

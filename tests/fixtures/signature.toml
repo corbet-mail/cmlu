@@ -1,0 +1,106 @@
+domains = ["example.org"]
+default_domain = "example.org"
+mail_group = "mail"
+
+[names]
+bare_surnames = ["Marlowe"]
+
+[people.olivia]
+account_name = "oliviao"
+
+[people.dana]
+account_name = "dana.frost"
+
+[accounts."sales@example.org"]
+extra_aliases = ["sales+app@example.org"]
+
+[signature]
+# The person whose data the team addresses carry, and the name those addresses send as.
+owner = "olivia"
+team_name = "Olivia M. Rose Marlowe"
+# Team addresses that only receive: no signature.
+receive_only = ["catchall@example.org"]
+
+# Sender names of single addresses (also personal ones): the owner's three personal addresses.
+[signature.names]
+"olivia@example.org" = "Olivia Marlowe"
+"marie@example.org" = "Marie Marlowe"
+"rose@example.org" = "Rose Marlowe"
+
+# The booking link is ONE rule. Today the owner's one fixed link; when the booking service answers at
+# connect.<booking name>.example.org, the rule becomes
+#   link = "https://connect.{booking}.example.org/"   and   people = ["olivia", "dana", "emil"].
+[signature.booking]
+link = "https://connect.example.org/time"
+people = ["olivia"]
+
+# The wording and layout, the same for everybody. An item appears only when all its attrs have a value;
+# a line without an item drops out. {name} is the sender name (or the person's name), {attr} a person's
+# attribute, {attr:url} percent-encoded, {attr:e164} the phone number as +digits.
+
+[signature.text]
+sep = " | "
+
+[[signature.text.lines]]
+items = [
+  { t = "{name}" },
+]
+
+[[signature.text.lines]]
+items = [
+  { attrs = ["phone"], t = "{phone}" },
+  { attrs = ["place"], t = "{place}" },
+]
+
+[[signature.text.lines]]
+same_suffix = ": same number"
+items = [
+  { attrs = ["signal"], t = "Signal: {signal}", same = { with = "phone", label = "Signal" } },
+  { attrs = ["threema"], t = "Threema: {threema}" },
+  { attrs = ["whatsapp"], t = "WhatsApp: {whatsapp}", same = { with = "phone", label = "WhatsApp" } },
+  { attrs = ["telegram"], t = "Telegram: @{telegram}" },
+  { attrs = ["matrix"], t = "Matrix: {matrix}" },
+]
+
+[[signature.text.lines]]
+items = [
+  { attrs = ["linkedin"], t = "linkedin.com/in/{linkedin}" },
+]
+
+[[signature.text.lines]]
+items = [
+  { attrs = ["booking"], t = "Let's grab coffee: {booking}" },
+]
+
+[signature.html]
+sep = " · "
+
+[[signature.html.lines]]
+wrap = "<div>{}</div>"
+items = [
+  { t = "{name}" },
+]
+
+[[signature.html.lines]]
+wrap = "<div style=\"color:#888888\">{}</div>"
+items = [
+  { attrs = ["phone"], t = "<a href=\"tel:{phone:e164}\" style=\"color:#888888\">{phone}</a>" },
+  { attrs = ["place"], t = "{place}" },
+]
+
+[[signature.html.lines]]
+wrap = "<div style=\"color:#888888\">{}</div>"
+items = [
+  { attrs = ["signal"], t = "<a href=\"https://signal.me/#p/{signal:e164}\" style=\"color:#888888\">Signal</a>" },
+  { attrs = ["threema"], t = "<a href=\"https://threema.id/{threema:url}\" style=\"color:#888888\">Threema</a>" },
+  { attrs = ["whatsapp"], t = "<a href=\"https://wa.me/{whatsapp:e164}\" style=\"color:#888888\">WhatsApp</a>" },
+  { attrs = ["telegram"], t = "<a href=\"https://t.me/{telegram:url}\" style=\"color:#888888\">Telegram</a>" },
+  { attrs = ["matrix"], t = "<a href=\"https://matrix.to/#/{matrix:url}\" style=\"color:#888888\">Matrix</a>" },
+  { attrs = ["linkedin"], t = "<a href=\"https://www.linkedin.com/in/{linkedin:url}/\" style=\"color:#888888\">LinkedIn</a>" },
+]
+
+[[signature.html.lines]]
+wrap = "<div style=\"color:#888888\">{}</div>"
+items = [
+  { attrs = ["booking"], t = "Let's grab coffee: <a href=\"{booking:url}\" style=\"color:#888888\">connect.example.org</a>" },
+]

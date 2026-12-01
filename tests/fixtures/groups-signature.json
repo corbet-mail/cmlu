@@ -1,0 +1,5 @@
+[
+  {"name": "mail"},
+  {"name": "mailbox_sales", "mailbox": "sales@example.org"},
+  {"name": "mailbox_ops", "mailbox": "ops@example.org"}
+]

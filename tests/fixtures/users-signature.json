@@ -1,0 +1,5 @@
+[
+  {"id": "olivia", "email": "olivia@contact.example", "displayName": "Olivia Marlowe", "firstName": "Olivia Marie Rose", "lastName": "Marlowe", "groups": ["mail", "mailbox_sales", "mailbox_ops"], "phone": "+41 44 000 00 00", "place": "Zürich, CH", "signal": "+41 44 000 00 00", "threema": "ABCD1234", "whatsapp": "+41 44 000 00 00", "telegram": "sample_owner", "matrix": "@olivia:example.org", "linkedin": "olivia-marlowe"},
+  {"id": "dana", "email": "dana@contact.example", "displayName": "Dana Frost", "firstName": "Dana", "lastName": "Frost", "groups": ["mail"], "phone": "+41 44 111 11 11"},
+  {"id": "emil", "email": "emil@contact.example", "displayName": "Emil Quill", "firstName": "Emil", "lastName": "Quill", "groups": ["mail"]}
+]
