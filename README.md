@@ -198,9 +198,13 @@ Who carries whose data:
   `signature.owner` and the sender name `signature.team_name`;
 * an address of a person's account carries that person's data;
 * `signature.names` fixes a sender name for single addresses (the owner's
-  personal ones); an address without one leaves the sender name alone
-  (`name` is `null`) and its name line is the display name, else first and
-  last name, else the username;
+  personal ones); any other address of a person sends as the first name
+  field as it stands (several first names are not split up) and the last
+  name, and the name line shows the same; when a part is missing: the display
+  name, else what there is of the names, else the username;
+* `signature.sign_in_only` lists addresses that are no sending address: no
+  sender name (`name` is `null`), the name line is the display name, else
+  first and last name, else the username;
 * `signature.receive_only` lists team addresses that get no signature.
 
 The booking line comes from `signature.booking`: `link` is one https link in
