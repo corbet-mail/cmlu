@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Declares the User and Group accounts of the plan (plan/Account.json, mounted at /plan): CREATES an account the plan has and the server lacks, then sets
+memberGroupIds of every User account named in the plan to the declared set when the server's set differs. Since the default directory of Stalwart is Pocket ID (2026-11-27)
+nothing copies a person's teams from LLDAP at sign-in; the plan carries them as refs `<ref:Account:name|domain>` (kept equal to its rendering from lldap/declared by
+ci/check-mail-names.sh) and this CronJob applies them.
+It also ADDS the addresses of the plan (the aliases of every User and Group account named in the plan; cmlu computes a person's from the names declared in
+LLDAP): an alias the plan has and the server lacks is added, and the list is put in the plan's order. It NEVER removes an address: an alias only the server has
+is kept at the end of the list and named ("never lose mail": an address goes away by an explicit act, not by an edit of a name). With the addresses it sets
+the account's description (the person's display name) when the plan has one and it differs.
+Creating: a plan item of type User or Group whose account (name + domain) is not on the server is created from exactly the fields the plan item has, with its
+refs `<ref:Domain:x>` and `<ref:Account:n|d>` replaced by the server's ids (Groups first, so that a team created in this run resolves). No credential is ever
+sent: a person signs in through Pocket ID, and a plan item that carries `credentials` or a `<secret:...>` is not created. The account is read back and its
+name, domain, type and aliases compared; a mismatch is a problem. One line "created ..." per account, names only.
+It changes ONLY the accounts named in the plan: it creates missing ones, sets memberGroupIds of User accounts and the aliases and description of User and
+Group accounts. It never deletes or renames an account and never touches credentials, quotas, Sieve scripts or anything else of an existing account.
+  - a plan account whose domain the server lacks, a create the server refuses, a plan item with credentials, or a ref that does not resolve: a printed
+    problem, the account is NOT created (and nothing else is done for it), the others still proceed, exit code 1 at the end;
+  - a team account of a User's refs that the server lacks (or that is not a Group): a printed problem, NOTHING changed for that person;
+  - a plan User without a memberGroupIds key is not managed: left alone and named (it is still created when missing);
+  - a server User that is not in the plan is only reported;
+  - after a change the account is read back and compared, a mismatch is a problem.
+Idempotent; a run that changes nothing prints only the summary line. Prints names only, never a credential.
+MEMBERS_APPLY_DRY_RUN=1 prints what would be created and changed and sends nothing."""
+import base64
+import json
+import os
+import re
+import ssl
+import urllib.request
+
+BASE = os.environ["STALWART_URL"]
+CA = os.environ.get("STALWART_CA", "/ca/ca.crt")
+PLAN_FILE = os.environ.get("MEMBERS_PLAN", "/plan/Account.json")
+USING = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"]
+REF = re.compile(r"^<ref:Account:([^|<>]+)\|([^<>]+)>$")
+DOMAIN_REF = re.compile(r"^<ref:Domain:([^<>]+)>$")
+
+
+def call(admin, method, args):
+    body = json.dumps({"using": USING, "methodCalls": [[method, args, "0"]]}).encode()
+    req = urllib.request.Request(BASE + "/jmap/", data=body, method="POST", headers={
+        "Content-Type": "application/json", "User-Agent": "members-apply/1",
+        "Authorization": "Basic " + base64.b64encode(admin.encode()).decode()})
+    ctx = ssl.create_default_context(cafile=CA) if CA else ssl.create_default_context()
+    with urllib.request.urlopen(req, context=ctx, timeout=60) as r:
+        name, result, _ = json.load(r)["methodResponses"][0]
+    if name == "error":
+        raise SystemExit(f"members: {method} failed: {result.get('type')} {result.get('description', '')}")
+    return result
+
+
+def plan_key(item):
+    """`name|domain` of a plan item (its domainId is a ref `<ref:Domain:x>`), lower case; None when malformed."""
+    m = DOMAIN_REF.match(str(item.get("domainId")))
+    if not m or not item.get("name"):
+        return None
+    return f"{item['name']}|{m.group(1)}".lower()
+
+
+def resolve(value, domain_ids, account_ids):
+    """The plan value with every ref replaced by the server's id; a KeyError names the ref that does not resolve."""
+    if isinstance(value, dict):
+        return {resolve(k, domain_ids, account_ids) if isinstance(k, str) else k: resolve(v, domain_ids, account_ids) for k, v in value.items()}
+    if isinstance(value, list):
+        return [resolve(v, domain_ids, account_ids) for v in value]
+    if isinstance(value, str):
+        d, a = DOMAIN_REF.match(value), REF.match(value)
+        if d:
+            return domain_ids[d.group(1).lower()]
+        if a:
+            return account_ids[f"{a.group(1)}|{a.group(2)}".lower()]
+    return value
+
+
+def has_secret(value):
+    if isinstance(value, dict):
+        return any(k == "credentials" or has_secret(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(has_secret(v) for v in value)
+    return isinstance(value, str) and value.startswith("<secret:")
+
+
+def create_missing(call_fn, plan, server, domains, dry, out):
+    """Creates the plan's User and Group accounts that the server lacks (see the module text), Groups first; adds each to `server` (a dry run adds a
+    placeholder, so that the later passes show what they would do). Returns (problems, created, blocked): `blocked` is the set of keys of the accounts
+    that could not be created, which the later passes skip (the problem is counted once)."""
+    ids = {name.lower(): did for did, name in domains.items()}
+    problems = created = 0
+    blocked = set()
+    todo = [(0 if it.get("@type") == "Group" else 1, pkey, it) for pkey, it in sorted((plan.get("items") or {}).items()) if it.get("@type") in ("User", "Group")]
+    for _, pkey, item in sorted(todo, key=lambda t: t[0]):
+        key = plan_key(item)
+        if key is None or key in server:
+            continue  # a malformed item is reported by the other passes; an account with that name is theirs
+        label = f"{item['@type']} {pkey}"
+        domain = DOMAIN_REF.match(str(item["domainId"])).group(1).lower()
+        if has_secret(item):
+            out(f"members: problem: {label}: the plan item carries a credential or secret; not created")
+        elif domain not in ids:
+            out(f"members: problem: {label}: domain {domain} is not on the server; not created")
+        else:
+            account_ids = {k: a["id"] for k, a in server.items() if a.get("@type") == "Group"}
+            try:
+                body = resolve(item, ids, account_ids)
+            except KeyError as e:
+                out(f"members: problem: {label}: {e.args[0]} does not resolve to an account on the server; not created")
+                body = None
+            if body is not None:
+                if dry:
+                    out(f"members: {label}: would create (dry run)")
+                    server[key] = {"id": f"(new {key})", "@type": item["@type"], "name": item["name"], "domainId": ids[domain], "memberGroupIds": {}, "aliases": {}}
+                    created += 1
+                    continue
+                res = call_fn("x:Account/set", {"create": {"new": body}})
+                new = (res.get("created") or {}).get("new")
+                if not new:
+                    err = (res.get("notCreated") or {}).get("new", {})
+                    out(f"members: problem: {label}: not created: {err.get('type')} {err.get('description', '')} {err.get('properties', '')}")
+                else:
+                    back = (call_fn("x:Account/get", {"ids": [new["id"]]}).get("list") or [{}])[0]
+                    server[key] = back
+                    created += 1
+                    out(f"members: created {item['@type']} {item['name']}@{domain}")
+                    if (back.get("@type"), str(back.get("name")).lower(), back.get("domainId")) != (item["@type"], item["name"].lower(), ids[domain]) \
+                            or alias_list(back, lambda d: domains[d]) != alias_list(item, lambda r: DOMAIN_REF.match(str(r)).group(1)):
+                        out(f"members: problem: {label}: read-back of the created account differs in name, domain, type or aliases")
+                        problems += 1
+                    continue
+        problems += 1
+        blocked.add(key)
+    return problems, created, blocked
+
+
+def run(call_fn, plan, dry=False, out=print):
+    """Applies the plan; call_fn(method, args) answers like Stalwart's JMAP. Returns the number of problems."""
+    domains = {d["id"]: d["name"] for d in call_fn("x:Domain/get", {"ids": None}).get("list") or []}
+    server = {}
+    for a in call_fn("x:Account/get", {"ids": None}).get("list") or []:
+        if a.get("@type") in ("User", "Group") and a.get("domainId") in domains:
+            server[f"{a.get('name')}|{domains[a['domainId']]}".lower()] = a
+    problems, created, blocked = create_missing(call_fn, plan, server, domains, dry, out)
+    changed = same = 0
+    plan_users = set()
+    for pkey, item in sorted((plan.get("items") or {}).items()):
+        if item.get("@type") != "User":
+            continue
+        label = f"User {pkey}"
+        key = plan_key(item)
+        if key is None:
+            out(f"members: problem: {label}: the plan item has no usable name or domainId")
+            problems += 1
+            continue
+        plan_users.add(key)
+        if key in blocked:
+            continue  # not created: the problem is counted
+        if "memberGroupIds" not in item:
+            out(f"members: {label}: the plan has no memberGroupIds; left alone")
+            continue
+        acct = server.get(key)
+        if acct is None or acct.get("@type") != "User":
+            out(f"members: problem: {label}: no such User account on the server; nothing changed")
+            problems += 1
+            continue
+        want, bad = {}, False
+        for ref in sorted(item["memberGroupIds"] or {}):
+            m = REF.match(ref)
+            team = server.get(f"{m.group(1)}|{m.group(2)}".lower()) if m else None
+            if not m:
+                out(f"members: problem: {label}: malformed ref {ref}; nothing changed")
+                bad = True
+            elif team is None or team.get("@type") != "Group":
+                out(f"members: problem: {label}: team {m.group(1)}@{m.group(2)} is no Group account on the server; nothing changed")
+                bad = True
+            elif item["memberGroupIds"][ref]:
+                want[team["id"]] = True
+        if bad:
+            problems += 1
+            continue
+        have = {g for g, v in (acct.get("memberGroupIds") or {}).items() if v}
+        if have == set(want):
+            same += 1
+            continue
+        names = {t["id"]: f"{t['name']}|{domains[t['domainId']]}" for t in server.values()}
+        add = sorted(names.get(g, g) for g in set(want) - have)
+        drop = sorted(names.get(g, g) for g in have - set(want))
+        out(f"members: {label}: add [{', '.join(add)}] remove [{', '.join(drop)}]" + (" (dry run)" if dry else ""))
+        if dry:
+            changed += 1
+            continue
+        res = call_fn("x:Account/set", {"update": {acct["id"]: {"memberGroupIds": want}}})
+        if acct["id"] not in (res.get("updated") or {}):
+            err = (res.get("notUpdated") or {}).get(acct["id"], {})
+            out(f"members: problem: {label}: not updated: {err.get('type')} {err.get('description', '')} {err.get('properties', '')}")
+            problems += 1
+            continue
+        back = (call_fn("x:Account/get", {"ids": [acct["id"]]}).get("list") or [{}])[0]
+        if {g for g, v in (back.get("memberGroupIds") or {}).items() if v} != set(want):
+            out(f"members: problem: {label}: read-back differs from what was set")
+            problems += 1
+            continue
+        changed += 1
+    a_problems, a_changed, a_same = aliases(call_fn, plan, server, domains, dry, out, blocked)
+    problems += a_problems
+    for key, a in sorted(server.items()):
+        if a.get("@type") == "User" and key not in plan_users:
+            out(f"members: User {key} is not in the plan; only reported")
+    out(f"members: {len(plan_users)} plan users: {same} unchanged, {changed} {'to change' if dry else 'changed'}; "
+        f"addresses: {a_same} accounts unchanged, {a_changed} {'to change' if dry else 'changed'}; {created} {'to create' if dry else 'created'}; {problems} problem(s)")
+    return problems
+
+
+def alias_list(acct, domain_of):
+    """The aliases of an account as [(name, domain)] in their order (the key of an alias is its position); domain_of maps its domainId to a domain name.
+    None when one of them is malformed."""
+    al = acct.get("aliases") or {}
+    try:
+        rows = [al[k] for k in sorted(al, key=int)]
+        return [(str(r["name"]).lower(), domain_of(r["domainId"]).lower()) for r in rows]
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def aliases(call_fn, plan, server, domains, dry, out, blocked=frozenset()):
+    """Adds the plan's aliases to the server's accounts (see the module text). Returns (problems, changed, unchanged)."""
+    ids = {name.lower(): did for did, name in domains.items()}
+    problems = changed = same = 0
+
+    def plan_domain(ref):
+        return DOMAIN_REF.match(str(ref)).group(1)
+
+    for pkey, item in sorted((plan.get("items") or {}).items()):
+        if item.get("@type") not in ("User", "Group") or "aliases" not in item:
+            continue
+        label = f"{item['@type']} {pkey}"
+        key = plan_key(item)
+        if key in blocked:
+            continue
+        acct = server.get(key) if key else None
+        if acct is None or acct.get("@type") != item["@type"]:
+            if item["@type"] == "Group":  # a missing User is already a problem of the membership pass
+                out(f"members: problem: {label}: no such Group account on the server; addresses not set")
+                problems += 1
+            continue
+        want = alias_list(item, plan_domain)
+        have = alias_list(acct, lambda d: domains[d])
+        if want is None or have is None or any(d not in ids for _, d in want):
+            out(f"members: problem: {label}: malformed aliases or a domain the server lacks; addresses not set")
+            problems += 1
+            continue
+        kept = [a for a in have if a not in want]
+        final = want + kept
+        for n, d in kept:
+            out(f"members: {label}: address {n}@{d} is on the server but not in the plan; kept")
+        patch = {}
+        if "description" in item and item["description"] != acct.get("description"):
+            patch["description"] = item["description"]
+            out(f"members: {label}: description set" + (" (dry run)" if dry else ""))
+        if final != have:
+            add = [f"{n}@{d}" for n, d in want if (n, d) not in have]
+            out(f"members: {label}: addresses add [{', '.join(add)}]" + ("" if add else " (order only)") + (" (dry run)" if dry else ""))
+            old = {(str(r.get("name")).lower(), r.get("domainId")): r for r in (acct.get("aliases") or {}).values()}
+            patch["aliases"] = {str(i): {**old.get((n, ids[d]), {"description": None, "enable": True}), "name": n, "domainId": ids[d]}
+                                for i, (n, d) in enumerate(final)}
+        if not patch:
+            same += 1
+            continue
+        if dry:
+            changed += 1
+            continue
+        res = call_fn("x:Account/set", {"update": {acct["id"]: patch}})
+        if acct["id"] not in (res.get("updated") or {}):
+            err = (res.get("notUpdated") or {}).get(acct["id"], {})
+            out(f"members: problem: {label}: addresses not updated: {err.get('type')} {err.get('description', '')} {err.get('properties', '')}")
+            problems += 1
+            continue
+        back = (call_fn("x:Account/get", {"ids": [acct["id"]]}).get("list") or [{}])[0]
+        if alias_list(back, lambda d: domains[d]) != final or ("description" in patch and back.get("description") != patch["description"]):
+            out(f"members: problem: {label}: the addresses or the description read back differ from what was set")
+            problems += 1
+            continue
+        changed += 1
+    return problems, changed, same
+
+
+def main():
+    admin = os.environ["STALWART_RECOVERY_ADMIN"]
+    if not admin:
+        raise SystemExit("members: the admin credential is empty")
+    with open(PLAN_FILE) as f:
+        plan = json.load(f)
+    if plan.get("object") != "Account" or not isinstance(plan.get("items"), dict):
+        raise SystemExit(f"members: {PLAN_FILE} is not an Account plan file")
+    problems = run(lambda m, a: call(admin, m, a), plan, os.environ.get("MEMBERS_APPLY_DRY_RUN") == "1")
+    if problems:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

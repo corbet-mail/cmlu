@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Declares the Oidc Directory of Stalwart (Pocket ID as the identity provider, files/oidc-directory.json) and does NOTHING else.
+Stalwart 1.x keeps its settings in its database (registry object x:Directory). This CronJob
+  - CREATES the Oidc Directory (found by its description) when it does not exist; a created directory is not used for anything: no sign-in or delivery
+    changes until Authentication.directoryId names it (the switch is files/authentication.json + authentication-apply.py, a separate, deliberate commit);
+  - when it exists, patches ONLY the declared fields that differ, then runs ReloadSettings (an updated directory is live only after a reload when it already
+    is the default), reads back and exits 1 on a mismatch or when ANY other field changed;
+  - never touches Authentication (directoryId or anything else), the LDAP Directory, accounts, domains or secrets.
+Safety: exit 2 and nothing changed when more than one Oidc directory has the declared description, or when an Oidc directory with the declared issuer exists
+under another description (never two directories for one issuer). The Oidc directory has no secret in it (a public client with PKCE; introspection unused).
+OIDC_DIRECTORY_APPLY_DRY_RUN=1 prints what would happen and changes nothing. Prints `oidc-directory: unchanged`, `... created`, or `... updated (fields)`.
+Never a secret. Note: Stalwart fetches <issuer>/.well-known/oauth-authorization-server (and the JWKS) from the issuer and trusts only the system CAs; an
+unreachable or untrusted issuer makes every ReloadSettings slower (about 35 seconds per failing directory in the rehearsal), hence the long timeout here."""
+import base64
+import json
+import os
+import ssl
+import urllib.request
+
+BASE = os.environ["STALWART_URL"]
+CA = os.environ.get("STALWART_CA", "/ca/ca.crt")
+WANT_FILE = os.environ.get("OIDC_DIRECTORY_FILE", "/code/oidc-directory.json")
+USING = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"]
+
+
+def call(admin, method, args):
+    body = json.dumps({"using": USING, "methodCalls": [[method, args, "0"]]}).encode()
+    req = urllib.request.Request(BASE + "/jmap/", data=body, method="POST", headers={
+        "Content-Type": "application/json", "User-Agent": "oidc-directory-apply/1",
+        "Authorization": "Basic " + base64.b64encode(admin.encode()).decode()})
+    ctx = ssl.create_default_context(cafile=CA) if CA else ssl.create_default_context()
+    with urllib.request.urlopen(req, context=ctx, timeout=120) as r:
+        name, result, _ = json.load(r)["methodResponses"][0]
+    if name == "error":
+        raise SystemExit(f"oidc-directory: {method} failed: {result.get('type')} {result.get('description', '')}")
+    return result
+
+
+def find(admin, want):
+    """(id, object) of the Oidc directory with the declared description, or (None, None); exit 2 when ambiguous."""
+    objs = call(admin, "x:Directory/get", {"ids": None}).get("list") or []
+    oidc = [o for o in objs if o.get("@type") == "Oidc"]
+    named = [o for o in oidc if o.get("description") == want["description"]]
+    other = [o for o in oidc if o.get("description") != want["description"] and o.get("issuerUrl") == want["fields"]["issuerUrl"]]
+    if len(named) > 1 or other:
+        print(f"oidc-directory: {len(named)} Oidc directories named as declared and {len(other)} with the declared issuer under another name; nothing changed")
+        raise SystemExit(2)
+    return (named[0]["id"], named[0]) if named else (None, None)
+
+
+def main():
+    admin = os.environ["STALWART_RECOVERY_ADMIN"]
+    if not admin:
+        raise SystemExit("oidc-directory: the admin credential is empty")
+    with open(WANT_FILE) as f:
+        want = json.load(f)
+    if sorted(want) != ["description", "fields"] or want["fields"].get("@type") != "Oidc" or not want["description"]:
+        raise SystemExit(f"oidc-directory: {WANT_FILE} must be {{description, fields}} with fields.@type Oidc")
+    fields = want["fields"]
+    dry = os.environ.get("OIDC_DIRECTORY_APPLY_DRY_RUN") == "1"
+    oid, cur = find(admin, want)
+    if oid is None:
+        print(f"oidc-directory: missing, would create '{want['description']}' (issuer {fields['issuerUrl']}, claimUsername {fields['claimUsername']})")
+        if dry:
+            print("oidc-directory: dry run, nothing changed")
+            return
+        res = call(admin, "x:Directory/set", {"create": {"o": {"description": want["description"], **fields}}})
+        if "o" not in (res.get("created") or {}):
+            err = (res.get("notCreated") or {}).get("o", {})
+            raise SystemExit(f"oidc-directory: not created: {err.get('type')} {err.get('description', '')} {err.get('properties', '')}")
+        oid, new = find(admin, want)
+        wrong = [k for k in fields if new.get(k) != fields[k]]
+        if wrong:
+            print(f"oidc-directory: read-back mismatch after create: {wrong}")
+            raise SystemExit(1)
+        print("oidc-directory: created (not used until Authentication.directoryId names it)")
+        return
+    diff = [k for k in fields if cur.get(k) != fields[k]]
+    if not diff:
+        print("oidc-directory: unchanged")
+        return
+    print("oidc-directory: differs in " + ", ".join(diff))
+    for k in diff:
+        print(f"  {k}\n    old: {json.dumps(cur.get(k), sort_keys=True)}\n    new: {json.dumps(fields[k], sort_keys=True)}")
+    if dry:
+        print("oidc-directory: dry run, nothing changed")
+        return
+    res = call(admin, "x:Directory/set", {"update": {oid: {k: fields[k] for k in diff}}})
+    if oid not in (res.get("updated") or {}):
+        err = (res.get("notUpdated") or {}).get(oid, {})
+        raise SystemExit(f"oidc-directory: not updated: {err.get('type')} {err.get('description', '')} {err.get('properties', '')}")
+    r = call(admin, "x:Action/set", {"create": {"r": {"@type": "ReloadSettings"}}})
+    if "r" not in (r.get("created") or {}):
+        raise SystemExit(f"oidc-directory: ReloadSettings refused: {((r.get('notCreated') or {}).get('r') or {}).get('type')}")
+    _, new = find(admin, want)
+    wrong = [k for k in fields if new.get(k) != fields[k]]
+    moved = sorted(k for k in set(cur) | set(new) if k not in fields and cur.get(k) != new.get(k))
+    if wrong or moved:
+        print(f"oidc-directory: read-back mismatch: declared fields {wrong}, other fields changed {moved}")
+        raise SystemExit(1)
+    print("oidc-directory: updated (" + ", ".join(diff) + ")")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""THE SWITCH (not wired yet): sets Stalwart's Authentication.directoryId (the ONE default directory: who may sign in, which tokens are decoded, which
+addresses receive mail) to the directory whose description is named in files/authentication.json, and nothing else.
+  Switch to Pocket ID (sign-in by token, accounts as declared):  {"directory": "Pocket ID (identity provider)"}
+  ROLLBACK to LDAP: NO LONGER POSSIBLE since 2026-11-28. The LDAP directory read a person's addresses from the LLDAP attributes mailbox and mailalias1..12;
+  those are gone (the addresses are computed from the names now, lldap/declared), so that directory would find no mailbox. The LDAP Directory object and
+  its CronJob stalwart-directory-apply were removed the same day. When Pocket ID is unavailable: app passwords (IMAP, SMTP, JMAP clients) keep working, they are checked by Stalwart itself.
+Both descriptions are the names in plan/Directory.json. The same commit must also change the ref in plan/Authentication.json (directoryId) to the same name, else the
+plan-drift report fails (the plan is the declaration).
+Steps, in this order (the rehearsal's sequence): refuse (exit 2, nothing changed) unless exactly ONE directory with that description exists; when directoryId already
+is that directory print `authentication: unchanged` and stop (no reload, no cache flush); else update Authentication.directoryId, run ReloadSettings (the change
+takes effect only after it), then InvalidateCaches (ReloadSettings does NOT clear the credential cache: an old LDAP password or bearer token would otherwise keep
+working for minutes), read back, exit 1 unless directoryId is the target. Never touches the directories themselves, accounts or any other Authentication field.
+AUTHENTICATION_APPLY_DRY_RUN=1 prints what would happen and changes nothing. Never prints a secret.
+Preconditions of the switch to Pocket ID (docs in the commit that wires this): the accounts of every person exist in Stalwart before (a person without an account
+stops receiving mail at the reload); the Oidc directory is created and the client "bulwark" exists in Pocket ID; Pocket ID's certificate is publicly trusted."""
+import base64
+import json
+import os
+import ssl
+import urllib.request
+
+BASE = os.environ["STALWART_URL"]
+CA = os.environ.get("STALWART_CA", "/ca/ca.crt")
+WANT_FILE = os.environ.get("AUTHENTICATION_FILE", "/code/authentication.json")
+USING = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"]
+
+
+def call(admin, method, args):
+    body = json.dumps({"using": USING, "methodCalls": [[method, args, "0"]]}).encode()
+    req = urllib.request.Request(BASE + "/jmap/", data=body, method="POST", headers={
+        "Content-Type": "application/json", "User-Agent": "authentication-apply/1",
+        "Authorization": "Basic " + base64.b64encode(admin.encode()).decode()})
+    ctx = ssl.create_default_context(cafile=CA) if CA else ssl.create_default_context()
+    with urllib.request.urlopen(req, context=ctx, timeout=120) as r:
+        name, result, _ = json.load(r)["methodResponses"][0]
+    if name == "error":
+        raise SystemExit(f"authentication: {method} failed: {result.get('type')} {result.get('description', '')}")
+    return result
+
+
+def current(admin):
+    lst = call(admin, "x:Authentication/get", {"ids": ["singleton"]}).get("list") or []   # a singleton is read by its id, as files/metrics-apply.py does; ids null answers an empty list (found by the dry run against production, 2026-11-27)
+    if len(lst) != 1:
+        raise SystemExit(f"authentication: expected exactly one Authentication singleton, found {len(lst)}")
+    return lst[0].get("directoryId")
+
+
+def action(admin, kind):
+    r = call(admin, "x:Action/set", {"create": {"a": {"@type": kind}}})
+    if "a" not in (r.get("created") or {}):
+        raise SystemExit(f"authentication: {kind} refused: {((r.get('notCreated') or {}).get('a') or {}).get('type')}")
+
+
+def main():
+    admin = os.environ["STALWART_RECOVERY_ADMIN"]
+    if not admin:
+        raise SystemExit("authentication: the admin credential is empty")
+    with open(WANT_FILE) as f:
+        want = json.load(f)
+    if list(want) != ["directory"] or not isinstance(want["directory"], str) or not want["directory"]:
+        raise SystemExit(f"authentication: {WANT_FILE} must be {{\"directory\": <description of a directory>}}")
+    named = [o for o in (call(admin, "x:Directory/get", {"ids": None}).get("list") or []) if o.get("description") == want["directory"]]
+    if len(named) != 1:
+        print(f"authentication: {len(named)} directories are named '{want['directory']}' (need exactly 1); nothing changed")
+        raise SystemExit(2)
+    target = named[0]["id"]
+    cur = current(admin)
+    if cur == target:
+        print(f"authentication: unchanged (the default directory already is '{want['directory']}')")
+        return
+    print(f"authentication: directoryId {cur} -> {target} ('{want['directory']}', {named[0].get('@type')})")
+    if os.environ.get("AUTHENTICATION_APPLY_DRY_RUN") == "1":
+        print("authentication: dry run, nothing changed")
+        return
+    res = call(admin, "x:Authentication/set", {"update": {"singleton": {"directoryId": target}}})
+    if "singleton" not in (res.get("updated") or {}):
+        err = (res.get("notUpdated") or {}).get("singleton", {})
+        raise SystemExit(f"authentication: not updated: {err.get('type')} {err.get('description', '')} {err.get('properties', '')}")
+    action(admin, "ReloadSettings")
+    action(admin, "InvalidateCaches")
+    now = current(admin)
+    if now != target:
+        print(f"authentication: read-back mismatch: directoryId is {now}, wanted {target}")
+        raise SystemExit(1)
+    print(f"authentication: switched to '{want['directory']}' (reloaded, caches invalidated)")
+
+
+if __name__ == "__main__":
+    main()
