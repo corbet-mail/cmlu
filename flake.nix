@@ -22,6 +22,7 @@
           ./src
           ./tests
           ./examples
+          ./tools
         ];
       };
 
@@ -34,6 +35,13 @@
           cargoLock.lockFile = ./Cargo.lock;
           # The unit and end-to-end tests run in the build sandbox.
           doCheck = true;
+          # The appliers of Stalwart's directory objects (accounts, identities, Pocket ID directory, authentication): stdlib-only Python, one program each.
+          postInstall = ''
+            for t in tools/cmlu-*; do
+              install -Dm755 "$t" "$out/bin/$(basename "$t")"
+            done
+            patchShebangs $out/bin
+          '';
           meta = {
             description = "Mail user tool: declared people and groups to the account part of a Stalwart plan";
             license = lib.licenses.lgpl3Plus;
@@ -49,7 +57,25 @@
         }
       );
 
-      checks = forAll (_: pkgs: { cmlu = package pkgs; });
+      checks = forAll (
+        _: pkgs: {
+          cmlu = package pkgs;
+          # Offline tests of the appliers against stubs of Stalwart's answers.
+          apply-tools =
+            pkgs.runCommand "cmlu-test-apply-tools" { nativeBuildInputs = [ pkgs.python3 ]; }
+              ''
+                cp -r ${./tools} ./tools
+                cp -r ${./tests} ./tests
+                chmod -R u+w .
+                export HOME=$PWD
+                set -o pipefail
+                for t in tests/members-apply.test.py tests/identities-apply.test.py tests/directory-apply.test.py; do
+                  python3 -I "$t"
+                done 2>&1 | tee ./log
+                cp ./log $out
+              '';
+        }
+      );
 
       devShells = forAll (
         _: pkgs: {

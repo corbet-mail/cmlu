@@ -262,6 +262,21 @@ built-in defaults, then `[defaults.user]` / `[defaults.group]`, then
   `extra_aliases` in the config.
 * It does not read LDAP; the declaration files are the input.
 
+## The appliers: `cmlu-*-apply`
+
+The `cmlu` binary itself never contacts a server. The package also ships four stdlib-only Python programs (`tools/`, `bin/cmlu-*`) that apply the directory part of a Stalwart server through its JMAP registry API, run by a deploy hook after a sync:
+
+| Program | What it applies | Extra environment |
+|---|---|---|
+| `cmlu-members-apply` | creates missing User and Group accounts from the account plan, sets `memberGroupIds`, adds aliases and the description; never deletes or renames, never removes an address | `MEMBERS_PLAN` (plan file, default `/plan/Account.json`), `MEMBERS_APPLY_DRY_RUN=1` |
+| `cmlu-identities-apply` | sender names and signatures of the identities of team addresses | `SENDER_NAMES_FILE`, `SIGNATURE_FILE`, `IDENTITIES_APPLY_DRY_RUN=1` |
+| `cmlu-oidc-directory-apply` | the OIDC directory object, and nothing else | `OIDC_DIRECTORY_FILE`, `OIDC_DIRECTORY_APPLY_DRY_RUN=1` |
+| `cmlu-authentication-apply` | `Authentication.directoryId` (which directory signs people in), then ReloadSettings | `AUTHENTICATION_FILE`, `AUTHENTICATION_APPLY_DRY_RUN=1` |
+
+All four read the admin credential from `STALWART_RECOVERY_ADMIN` (`user:password`), reach the server at `STALWART_URL` (base URL, no default), and trust the CA file `STALWART_CA` (default `/ca/ca.crt`). Each is idempotent, prints names and counts only (never a secret) and exits 1 on any problem.
+
+Offline tests: `tests/*.test.py` (run by the flake check `apply-tools`).
+
 ## Build and test
 
 ```
