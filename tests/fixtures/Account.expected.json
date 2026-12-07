@@ -5,37 +5,6 @@
     "domainId"
   ],
   "items": {
-    "sales|example.org": {
-      "@type": "Group",
-      "aliases": {
-        "0": {
-          "description": null,
-          "domainId": "<ref:Domain:example.org>",
-          "enable": true,
-          "name": "info"
-        },
-        "1": {
-          "description": null,
-          "domainId": "<ref:Domain:example.org>",
-          "enable": true,
-          "name": "sales+app"
-        }
-      },
-      "description": null,
-      "domainId": "<ref:Domain:example.org>",
-      "externalId": null,
-      "locale": "en-US",
-      "memberTenantId": null,
-      "name": "sales",
-      "permissions": {
-        "@type": "Inherit"
-      },
-      "quotas": {},
-      "roles": {
-        "@type": "Default"
-      },
-      "timeZone": null
-    },
     "carol.example|example.org": {
       "@type": "User",
       "aliases": {},
@@ -47,8 +16,8 @@
       "externalId": null,
       "locale": "en-US",
       "memberGroupIds": {
-        "<ref:Account:sales|example.org>": true,
-        "<ref:Account:ops|example.org>": true
+        "<ref:Account:ops|example.org>": true,
+        "<ref:Account:sales|example.org>": true
       },
       "memberTenantId": null,
       "name": "carol.example",
@@ -131,24 +100,6 @@
       },
       "timeZone": null
     },
-    "ops|example.org": {
-      "@type": "Group",
-      "aliases": {},
-      "description": null,
-      "domainId": "<ref:Domain:example.org>",
-      "externalId": null,
-      "locale": "en-US",
-      "memberTenantId": null,
-      "name": "ops",
-      "permissions": {
-        "@type": "Inherit"
-      },
-      "quotas": {},
-      "roles": {
-        "@type": "Default"
-      },
-      "timeZone": null
-    },
     "noras|example.org": {
       "@type": "User",
       "aliases": {
@@ -187,6 +138,55 @@
       "quotas": {},
       "roles": {
         "@type": "User"
+      },
+      "timeZone": null
+    },
+    "ops|example.org": {
+      "@type": "Group",
+      "aliases": {},
+      "description": null,
+      "domainId": "<ref:Domain:example.org>",
+      "externalId": null,
+      "locale": "en-US",
+      "memberTenantId": null,
+      "name": "ops",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {},
+      "roles": {
+        "@type": "Default"
+      },
+      "timeZone": null
+    },
+    "sales|example.org": {
+      "@type": "Group",
+      "aliases": {
+        "0": {
+          "description": null,
+          "domainId": "<ref:Domain:example.org>",
+          "enable": true,
+          "name": "info"
+        },
+        "1": {
+          "description": null,
+          "domainId": "<ref:Domain:example.org>",
+          "enable": true,
+          "name": "sales+app"
+        }
+      },
+      "description": null,
+      "domainId": "<ref:Domain:example.org>",
+      "externalId": null,
+      "locale": "en-US",
+      "memberTenantId": null,
+      "name": "sales",
+      "permissions": {
+        "@type": "Inherit"
+      },
+      "quotas": {},
+      "roles": {
+        "@type": "Default"
       },
       "timeZone": null
     },
