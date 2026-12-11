@@ -1,5 +1,9 @@
 # cmlu
 
+<!-- ccid:security:begin (rendered by ccid render; do not edit by hand) -->
+**Security and dependencies:** watched by Renovate (with OSV vulnerability alerts); an update is merged only when its tests pass. See the [security policy](SECURITY.md).
+<!-- ccid:security:end -->
+
 The mail user tool. Our people and groups are declared in LLDAP declaration
 files (`users.json`, `groups.json`). cmlu turns that declaration into the
 account part of a mail-server plan, so the accounts are created and kept up to
@@ -284,6 +288,12 @@ cargo build --release
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 nix build .#default      # runs the tests in the sandbox
 ```
+
+## Releases
+
+Each release on this forge (`https://git.corbet.ch/corbet-mail/cmlu/releases`) holds `SHA256SUMS` and two files: `cmlu-v<version>-x86_64-unknown-linux-musl`,
+the tool as one static executable, and `cmlu-tools-v<version>.tar.gz`, its appliers (`cmlu-*-apply`) under `bin/`. They are built only when a release is
+dispatched (`ccid release`), and packagers fetch them by version and checksum; the appliers need python3 where they run.
 
 ## License
 
