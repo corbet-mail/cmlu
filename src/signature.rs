@@ -509,6 +509,50 @@ pub fn to_json(items: &BTreeMap<String, Signature>) -> String {
     text
 }
 
+/// The sender-names file of the mail files (`{default, names, receive_only}`)
+/// against the generated signatures: every address of `names` carries exactly
+/// that sender name, some address carries the `default` name, and no
+/// `receive_only` address has a signature. One line per problem.
+pub fn check_sender_names(
+    items: &BTreeMap<String, Signature>,
+    text: &str,
+) -> Result<Vec<String>, String> {
+    let v: Value =
+        serde_json::from_str(text).map_err(|e| format!("the sender names file is no JSON: {e}"))?;
+    let mut problems = Vec::new();
+    if let Some(Value::Object(names)) = v.get("names") {
+        for (addr, want) in names {
+            let want = want
+                .as_str()
+                .ok_or(format!("the sender names file: {addr} is no string"))?;
+            let have = items.get(addr).and_then(|s| s.name.as_deref());
+            if have != Some(want) {
+                problems.push(format!(
+                    "{addr}: {} here, {want} in the sender names file",
+                    have.unwrap_or("no name")
+                ));
+            }
+        }
+    }
+    if let Some(def) = v.get("default").and_then(Value::as_str) {
+        if !items.values().any(|s| s.name.as_deref() == Some(def)) {
+            problems.push(format!(
+                "no address has the default name of the sender names file: {def}"
+            ));
+        }
+    }
+    if let Some(Value::Array(only)) = v.get("receive_only") {
+        for a in only.iter().filter_map(Value::as_str) {
+            if items.contains_key(a) {
+                problems.push(format!(
+                    "{a}: receive-only in the sender names file, but has a signature"
+                ));
+            }
+        }
+    }
+    Ok(problems)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
