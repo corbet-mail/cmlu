@@ -115,6 +115,12 @@ enum Cmd {
         /// declaration generates, byte for byte.
         #[arg(long, value_name = "FILE")]
         check: Option<PathBuf>,
+        /// With --check: also hold this sender-names file (`{default, names,
+        /// receive_only}`) against the generated signatures: each name in
+        /// `names` is the sender name of its address, some address carries
+        /// the default name, no receive-only address has a signature.
+        #[arg(long, value_name = "FILE", requires = "check")]
+        sender_names: Option<PathBuf>,
     },
     /// Compare two rendered plans: every address of the base plan must still
     /// be on the same account in the new plan, unless it is released.
@@ -240,7 +246,12 @@ fn run(cli: Cli) -> Result<u8, String> {
             }
             Ok(1)
         }
-        Cmd::Signatures { input, out, check } => {
+        Cmd::Signatures {
+            input,
+            out,
+            check,
+            sender_names,
+        } => {
             let (cfg, people, built) = load(&input)?;
             if !built.problems.is_empty() {
                 return Ok(fail(&built.problems));
@@ -251,15 +262,32 @@ fn run(cli: Cli) -> Result<u8, String> {
             }
             let text = signature::to_json(&sigs.items);
             if let Some(file) = check {
+                let mut code = 0;
                 if read(&file)? == text {
                     println!("ok: {} signature(s) match", sigs.items.len());
-                    return Ok(0);
+                } else {
+                    println!(
+                        "{} is not what the declaration generates (cmlu signatures --out)",
+                        file.display()
+                    );
+                    code = 1;
                 }
-                println!(
-                    "{} is not what the declaration generates (cmlu signatures --out)",
-                    file.display()
-                );
-                return Ok(1);
+                if let Some(names) = sender_names {
+                    let problems = signature::check_sender_names(&sigs.items, &read(&names)?)?;
+                    for p in &problems {
+                        println!("{p}");
+                    }
+                    if problems.is_empty() {
+                        println!("ok: the sender names of {} agree", names.display());
+                    } else {
+                        println!(
+                            "{} and the signature configuration disagree (names, default, receive_only)",
+                            names.display()
+                        );
+                        code = 1;
+                    }
+                }
+                return Ok(code);
             }
             match out {
                 Some(f) => {
