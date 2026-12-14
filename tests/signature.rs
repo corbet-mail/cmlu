@@ -345,3 +345,61 @@ fn cli_check_covers_the_layout_and_the_section_is_required() {
     assert_eq!(code, 2);
     assert!(err.contains("no [signature] section"), "{err}");
 }
+
+// ---- the sender names file against the signatures ----
+
+#[test]
+fn sender_names_agree_or_name_the_problem() {
+    let items = fixture().items;
+    let owner = "Olivia M. Rose Marlowe";
+    let good = format!(
+        "{{\"default\":\"{owner}\",\"names\":{{\"ops@example.org\":\"{owner}\"}},\"receive_only\":[\"catchall@example.org\"]}}"
+    );
+    assert_eq!(
+        signature::check_sender_names(&items, &good).unwrap(),
+        Vec::<String>::new()
+    );
+    // a name that differs, an address without a signature, the default nobody carries, a receive-only address that has one
+    let bad = "{\"default\":\"Nobody\",\"names\":{\"ops@example.org\":\"Other\",\"gone@example.org\":\"X\"},\"receive_only\":[\"sales@example.org\"]}";
+    let p = signature::check_sender_names(&items, bad).unwrap();
+    assert_eq!(
+        p,
+        [
+            "gone@example.org: no name here, X in the sender names file",
+            "ops@example.org: Olivia M. Rose Marlowe here, Other in the sender names file",
+            "no address has the default name of the sender names file: Nobody",
+            "sales@example.org: receive-only in the sender names file, but has a signature",
+        ]
+    );
+    assert!(signature::check_sender_names(&items, "[").is_err());
+}
+
+#[test]
+fn cli_check_holds_the_sender_names_too() {
+    let d = dir("sig-cli-names");
+    let file = d.join("Signatures.json");
+    let f = file.display().to_string();
+    let (code, _, _) = cmd(&d, "signatures", &["--out", &f]);
+    assert_eq!(code, 0);
+    let names = d.join("sender-names.json");
+    let n = names.display().to_string();
+    std::fs::write(
+        &names,
+        "{\"default\":\"Olivia M. Rose Marlowe\",\"names\":{},\"receive_only\":[\"catchall@example.org\"]}",
+    )
+    .unwrap();
+    let (code, out, _) = cmd(&d, "signatures", &["--check", &f, "--sender-names", &n]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("agree"), "{out}");
+    std::fs::write(
+        &names,
+        "{\"default\":\"Nobody\",\"names\":{},\"receive_only\":[]}",
+    )
+    .unwrap();
+    let (code, out, _) = cmd(&d, "signatures", &["--check", &f, "--sender-names", &n]);
+    assert_eq!(code, 1);
+    assert!(out.contains("no address has the default name"), "{out}");
+    // --sender-names without --check is a usage error
+    let (code, _, _) = cmd(&d, "signatures", &["--sender-names", &n]);
+    assert_eq!(code, 2);
+}

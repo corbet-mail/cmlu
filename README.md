@@ -135,13 +135,17 @@ reports a person with an account and no entry, an entry of a person without an
 account (or not declared), and an entry that is none of the person's
 addresses. Exit code `1` on problems.
 
-### `cmlu signatures --users F --groups F --config F [--out FILE | --check FILE]`
+### `cmlu signatures --users F --groups F --config F [--out FILE | --check FILE [--sender-names FILE]]`
 
 Makes the signature of every address of the generated accounts and prints
 `{"<address>": {"name": ..., "text": ..., "html": ...}}` (sorted, two spaces of
 indent, a final newline), or writes it to `--out`. `--check FILE` compares the
 file with what the declaration generates, byte for byte (exit `1` when it
-differs). Exit code `1` also for problems in the declaration or the layout
+differs). With `--check`, `--sender-names FILE` also holds a sender-names file
+(`{"default": ..., "names": {address: name}, "receive_only": [address]}`) against
+the generated signatures: each name in `names` is that address's sender name, some
+address carries the default name, no receive-only address has a signature (one
+line per problem on standard output, exit `1`). Exit code `1` also for problems in the declaration or the layout
 (on standard error), `2` for a config without a `[signature]` section.
 `cmlu check` checks a configured layout too.
 
