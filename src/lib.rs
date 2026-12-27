@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-or-later
+// SPDX-License-Identifier: LGPL-3.0-only WITH LGPL-3.0-linking-exception
 // Copyright (C) 2026 Julian Corbet
 
 //! cmlu: the mail user tool. It turns the declared people and groups (LLDAP

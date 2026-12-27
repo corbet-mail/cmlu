@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LGPL-3.0-or-later
-// Copyright (C) 2026 Olivia Marlowe
+// SPDX-License-Identifier: LGPL-3.0-only WITH LGPL-3.0-linking-exception
+// Copyright (C) 2026 Julian Corbet
 
 //! Signatures: the approved layout on the fixture people, sparse entries, the
 //! booking rule, bad values, and the command line.
