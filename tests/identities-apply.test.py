@@ -182,7 +182,7 @@ check("a second run sends nothing", len(s.sets) == before, s.sets)
 s = Server()
 n, out = go(s, UNSENT, dry=True)[:2]
 check("a dry run names it and removes nothing", not s.sets and "would remove the sender User owner: boss@example.invalid" in str(out), out)
-for wrong in ("boss@example.invalid", ["boss"], {"boss@example.invalid": True}):
+for wrong in ("boss@example.invalid", ["boss"], {"boss@example.invalid": True}, False, None, ["@"], ["a@@example.invalid"], [" boss@example.invalid"]):
     try:
         go(Server(), {**CFG, "no_sender": wrong})
         check(f"no_sender {wrong!r} is refused", False)

@@ -20,6 +20,7 @@ import base64
 import html
 import json
 import os
+import re
 import ssl
 import urllib.request
 
@@ -78,8 +79,8 @@ def run(call_fn, cfg, dry=False, out=print, sig=None):
     accounts = [a for a in call_fn("x:Account/get", {"ids": None}).get("list") or [] if a.get("@type") in ("User", "Group")]
     team = team_addresses(accounts, domains)
     want = wanted(cfg, team)
-    unsent = cfg.get("no_sender") or []
-    if not isinstance(unsent, list) or not all(isinstance(x, str) and "@" in x for x in unsent):
+    unsent = cfg.get("no_sender", [])
+    if not isinstance(unsent, list) or not all(isinstance(x, str) and re.fullmatch(r"[^@\s]+@[^@\s]+", x) for x in unsent):
         raise SystemExit("identities: no_sender in sender-names.json is not a list of addresses")
     unsent = {x.lower() for x in unsent}
     sig = sig or {}
