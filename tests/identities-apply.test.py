@@ -50,6 +50,7 @@ class Server:
         }
         self.sets = []
         self.refuse = set(refuse)
+        self.keep = set()
 
     def __call__(self, method, args):
         if method == "x:Domain/get":
@@ -64,7 +65,11 @@ class Server:
                 return {"notUpdated": {k: {"type": "forbidden"} for k in args["update"]}}
             for k, patch in args["update"].items():
                 next(i for i in self.ids[args["accountId"]] if i["id"] == k).update(patch)
-            return {"updated": {k: None for k in args["update"]}}
+            gone = args.get("destroy") or []
+            if args["accountId"] in self.keep:
+                return {"updated": {k: None for k in args["update"]}, "notDestroyed": {k: {"type": "forbidden"} for k in gone}}
+            self.ids[args["accountId"]] = [i for i in self.ids[args["accountId"]] if i["id"] not in gone]
+            return {"updated": {k: None for k in args["update"]}, "destroyed": gone}
         raise AssertionError(method)
 
 
@@ -164,6 +169,23 @@ check("a generated name renames a personal address that sender-names.json does n
 before = len(s.sets)
 m.run(s, CFG, False, lines.append, sig=SIG2)
 check("and a second run sends nothing", len(s.sets) == before, lines)
+
+# an address that is nobody's sender
+UNSENT = {**CFG, "no_sender": ["Boss@example.invalid"]}
+s = Server()
+n, out = go(s, UNSENT)[:2]
+check("the sender entry of a no_sender address is removed, the others stay", [i["email"] for i in s.ids["u2"]] == ["owner@example.invalid", "catchall@example.invalid"] and n == 0, out)
+check("nothing is removed in the other accounts", all("destroy" not in a for a in s.sets if a["accountId"] != "u2"), s.sets)
+before = len(s.sets)
+go(s, UNSENT)
+check("a second run sends nothing", len(s.sets) == before, s.sets)
+s = Server()
+n, out = go(s, UNSENT, dry=True)[:2]
+check("a dry run names it and removes nothing", not s.sets and "would remove the sender User owner: boss@example.invalid" in str(out), out)
+s = Server()
+s.keep = {"u2"}
+n, out = go(s, UNSENT)[:2]
+check("a refused removal is a problem", n == 1 and "not removed" in str(out), out)
 
 if fails:
     print(f"{fails} self-test(s) failed", file=sys.stderr)

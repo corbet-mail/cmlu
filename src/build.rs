@@ -57,9 +57,10 @@ pub struct PersonInfo {
     pub computed: Vec<String>,
     /// The stored extras, lowercase, in declared order.
     pub extras: Vec<String>,
-    /// Computed, then extras, then the account address when not yet listed.
+    /// Computed, then extras, then the declared and the account address when not yet listed.
     pub addresses: Vec<String>,
-    /// The first computed address, else the first extra, else the account address.
+    /// The directory's mail address when it is in the default domain, else the
+    /// first computed address, else the first extra, else the account address.
     pub main: String,
     pub booking: Vec<String>,
 }
@@ -173,11 +174,23 @@ pub fn person_info(p: &Person, cfg: &Config, mail: bool, problems: &mut Vec<Stri
         }
     }
 
+    // The directory's own mail address, when it is one of the default domain,
+    // is the person's main address. Which of several first names somebody goes
+    // by cannot be computed; the directory says it.
+    let declared = p
+        .email
+        .as_deref()
+        .map(|e| e.trim().to_ascii_lowercase())
+        .filter(|e| {
+            e.strip_suffix(&format!("@{dd}"))
+                .is_some_and(|local| !local.is_empty() && !local.contains(['@', '+']))
+        });
     // The account is named after the main address, unless pinned; a person
     // without any address keeps the id.
     let account = pinned.unwrap_or_else(|| {
-        computed
-            .first()
+        declared
+            .as_ref()
+            .or(computed.first())
             .or(extras.first())
             .and_then(|a| a.strip_suffix(&format!("@{dd}")))
             .map(str::to_string)
@@ -185,11 +198,15 @@ pub fn person_info(p: &Person, cfg: &Config, mail: bool, problems: &mut Vec<Stri
     });
     let account_addr = format!("{account}@{dd}").to_ascii_lowercase();
     let mut addresses: Vec<String> = computed.iter().chain(extras.iter()).cloned().collect();
+    if let Some(d) = declared.as_ref().filter(|d| !addresses.contains(d)) {
+        addresses.push(d.clone());
+    }
     if !addresses.contains(&account_addr) {
         addresses.push(account_addr.clone());
     }
-    let main = computed
-        .first()
+    let main = declared
+        .as_ref()
+        .or(computed.first())
         .or(extras.first())
         .cloned()
         .unwrap_or_else(|| account_addr.clone());

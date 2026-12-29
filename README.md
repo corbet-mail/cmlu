@@ -55,16 +55,21 @@ other character (another script, punctuation) makes the name not computable.
 Then the stored extras (the list attribute) in declared order. They must be in
 a configured domain, are not plus-forms, and must not repeat a computed
 address ("already computed, remove it from the list"). The main address is the
-first computed one, else the first extra, else the account's own address.
+person's mail address in the directory (`email`) when it is in the default
+domain: which of several first names somebody goes by cannot be computed. Else
+it is the first computed one, else the first extra, else the account's own
+address.
 
 **Account.** The user name and the mail account are two different things.
 The user name is the LLDAP `id` (`noras`, `lenah`). The mail account is named
-after the person's main address: the local part of the first computed address
-(else of the first extra in the default domain, else the `id`, as for a handle
-such as `fennec`). The name is assigned when the person is created. A plan
-never renames an account, so when the names of a person change later, pin the
-old account name in `[people.<id>] account_name`, which always wins (`cmlu keep`
-reports an account that would vanish). The account's own address
+after the local part of the person's main address (else the `id`, as for a
+handle such as `fennec`). The name is assigned when the person is created. A
+plan never renames an account, so when the main address of a person changes
+later, rename the account on the server first and keep the old name as a stored
+extra: programs that sign in with it, and mail to it, still arrive, and
+`no_sender` of `cmlu-identities-apply` keeps it off the list of senders. Or pin
+the old account name in `[people.<id>] account_name`, which always wins (`cmlu
+keep` reports an account that would vanish). The account's own address
 `<account>@<default_domain>` is one of the person's addresses; `<id>@` is not,
 unless it is the account's own address or a computed or stored one. In the
 plan, a person's aliases are every address except the account's own, computed

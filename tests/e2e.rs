@@ -92,10 +92,7 @@ fn acceptance_case_of_the_fixture() {
     }
     assert_eq!(info(&out, "cyrils").computed, ["cyril@example.org"]);
     assert_eq!(info(&out, "cyrils").booking, ["cyril"]);
-    assert_eq!(
-        info(&out, "jonass").computed,
-        ["jonas.stone@example.org"]
-    );
+    assert_eq!(info(&out, "jonass").computed, ["jonas.stone@example.org"]);
     assert_eq!(info(&out, "fennec").computed, ["fennec@example.org"]);
     assert!(info(&out, "admin").computed.is_empty());
     // main addresses
@@ -355,6 +352,28 @@ fn account_name_is_the_main_address() {
         alias_names(&out.items["first.last|example.org"]),
         Vec::<String>::new()
     );
+    // the directory's own mail address says which one is the main one, computed
+    // or not; one of another domain, or none that a mailbox can have, does not
+    for (email, account, aliases) in [
+        ("Second.Last@example.org", "second.last", vec!["first.last"]),
+        (
+            "nick@example.org",
+            "nick",
+            vec!["first.last", "second.last"],
+        ),
+        ("first@elsewhere.invalid", "first.last", vec!["second.last"]),
+        ("first+x@example.org", "first.last", vec!["second.last"]),
+        ("@example.org", "first.last", vec!["second.last"]),
+    ] {
+        let users = format!(
+            r#"[{{"id":"uid1","firstName":"First Second","lastName":"Last","email":"{email}","groups":["mail"]}}]"#
+        );
+        let out = run(&users, "[]", MINI);
+        let account = format!("{account}|example.org");
+        assert!(out.problems.is_empty(), "{:?}", out.problems);
+        assert_eq!(alias_names(&out.items[&account]), aliases, "{email}");
+        assert_eq!(info(&out, "uid1").main, account.replace('|', "@"));
+    }
     // a pinned name wins and is an address of its own
     let cfg = format!("{MINI}[people.uid1]\naccount_name=\"old\"\n");
     let out = run(users, "[]", &cfg);
@@ -506,7 +525,10 @@ fn prune_list_names_undeclared_accounts_only() {
     let s = plan::server_accounts(server).unwrap();
     let out = fixture();
     let text = plan::prune_list(&s, &out.items, &["keep@example.org".to_string()]);
-    assert_eq!(text, "gone\texample.org\tUser\noldteam\texample.org\tGroup\n");
+    assert_eq!(
+        text,
+        "gone\texample.org\tUser\noldteam\texample.org\tGroup\n"
+    );
     assert!(plan::server_accounts("{}").is_err());
     assert!(plan::server_accounts(r#"{"object":"Domain","items":{}}"#).is_err());
 }
@@ -1254,14 +1276,7 @@ fn cli_add_person_problems_change_nothing() {
     // an address collides with an existing person (carole's account)
     let o = add(
         &f,
-        &[
-            "--first",
-            "Carol",
-            "--last",
-            "Example",
-            "--group",
-            "mail",
-        ],
+        &["--first", "Carol", "--last", "Example", "--group", "mail"],
     );
     assert_eq!(o.code, 1);
     assert!(o
