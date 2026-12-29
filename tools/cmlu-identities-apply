@@ -80,7 +80,7 @@ def run(call_fn, cfg, dry=False, out=print, sig=None):
     team = team_addresses(accounts, domains)
     want = wanted(cfg, team)
     unsent = cfg.get("no_sender", [])
-    if not isinstance(unsent, list) or not all(isinstance(x, str) and re.fullmatch(r"[^@\s]+@[^@\s]+", x) for x in unsent):
+    if not isinstance(unsent, list) or not all(isinstance(x, str) and re.fullmatch(r"[^@\s*]+@[^@\s*]+", x) for x in unsent):
         raise SystemExit("identities: no_sender in sender-names.json is not a list of addresses")
     unsent = {x.lower() for x in unsent}
     sig = sig or {}
