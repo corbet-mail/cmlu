@@ -176,14 +176,20 @@ pub fn person_info(p: &Person, cfg: &Config, mail: bool, problems: &mut Vec<Stri
 
     // The directory's own mail address, when it is one of the default domain,
     // is the person's main address. Which of several first names somebody goes
-    // by cannot be computed; the directory says it.
+    // by cannot be computed; the directory says it. Of a person without an
+    // account it is only a contact address, possibly one of a team.
     let declared = p
         .email
         .as_deref()
+        .filter(|_| mail)
         .map(|e| e.trim().to_ascii_lowercase())
         .filter(|e| {
-            e.strip_suffix(&format!("@{dd}"))
-                .is_some_and(|local| !local.is_empty() && !local.contains(['@', '+']))
+            e.strip_suffix(&format!("@{dd}")).is_some_and(|local| {
+                !local.is_empty()
+                    && local
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+            })
         });
     // The account is named after the main address, unless pinned; a person
     // without any address keeps the id.
@@ -574,6 +580,10 @@ pub fn build(people: &[Person], groups: &[Group], cfg: &Config) -> Output {
         }
         for (i, a) in info.extras.iter().enumerate() {
             take(a, format!("{label} alias {}", i + 1));
+        }
+        // the mail address of the directory, when none of the above
+        for a in info.addresses.iter().filter(|a| **a != info.account_addr) {
+            take(a, format!("{label} mail address"));
         }
         for (a, role) in mine {
             if let Some((l, d)) = a.split_once('@') {

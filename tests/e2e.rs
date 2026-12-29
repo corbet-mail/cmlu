@@ -364,6 +364,8 @@ fn account_name_is_the_main_address() {
         ("first@elsewhere.invalid", "first.last", vec!["second.last"]),
         ("first+x@example.org", "first.last", vec!["second.last"]),
         ("@example.org", "first.last", vec!["second.last"]),
+        ("a b@example.org", "first.last", vec!["second.last"]),
+        ("a|b@example.org", "first.last", vec!["second.last"]),
     ] {
         let users = format!(
             r#"[{{"id":"uid1","firstName":"First Second","lastName":"Last","email":"{email}","groups":["mail"]}}]"#
@@ -374,6 +376,19 @@ fn account_name_is_the_main_address() {
         assert_eq!(alias_names(&out.items[&account]), aliases, "{email}");
         assert_eq!(info(&out, "uid1").main, account.replace('|', "@"));
     }
+    // it is taken like every other address: a team or another person cannot
+    // have it too, whether it names the account or a pinned name does
+    let team = r#"[{"name":"mailbox_sales","mailbox":"sales@example.org"}]"#;
+    let sales = r#"[{"id":"uid1","firstName":"First","lastName":"Last","email":"sales@example.org","groups":["mail"]}]"#;
+    let pin = format!("{MINI}[people.uid1]\naccount_name=\"old\"\n");
+    for cfg in [MINI, &pin] {
+        assert!(problems(sales, team, cfg)
+            .iter()
+            .any(|l| l.contains("sales@example.org is claimed twice")));
+    }
+    // for a person without an account it is only where to reach them
+    let outside = sales.replace("[\"mail\"]", "[\"staff\"]");
+    assert!(problems(&outside, team, MINI).is_empty());
     // a pinned name wins and is an address of its own
     let cfg = format!("{MINI}[people.uid1]\naccount_name=\"old\"\n");
     let out = run(users, "[]", &cfg);
